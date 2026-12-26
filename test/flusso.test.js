@@ -47,6 +47,14 @@ test('risposta da Telegram: si aggiorna anche la scheda Discord', async () => {
   assert.equal(r.type, 7); assert.match(r.data.embeds[0].fields[1].name, /Forse \(1\)/);
 });
 
+test('la scheda Telegram viene registrata, e ricollegata se mancava', async () => {
+  const row = () => w.db.prepare('SELECT tg_msg, tg_photo FROM parties WHERE id=1').first();
+  const before = await row(); assert.ok(before.tg_msg > 0); assert.equal(before.tg_photo, 1);
+  await w.reset(1, 'tg_msg=NULL, tg_photo=0');
+  const c = await w.since(() => w.tgPress(2, 'r:1:yes', false, { message_id: 77, photo: [{ file_id: 'a' }] }));
+  assert.equal(last(c, 'editMessageCaption').body.message_id, 77); assert.deepEqual(await row(), { tg_msg: 77, tg_photo: 1 });
+});
+
 test('Telegram: percorso guidato film, giorno, ora', async () => {
   let c = await w.since(() => w.tgMsg(2, '/serata alien'));
   let kb = last(c, 'sendMessage').body.reply_markup.inline_keyboard;

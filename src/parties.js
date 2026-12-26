@@ -123,15 +123,15 @@ export async function announce(app, p) {
     onTg: async () => {
       if (p.film?.poster) {
         try {
-          return { photo: 1, ...(await sendTg(app, 'sendPhoto', { photo: POSTER + p.film.poster, caption: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })) };
+          return { withPhoto: 1, id: (await sendTg(app, 'sendPhoto', { photo: POSTER + p.film.poster, caption: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })).message_id };
         } catch (e) { if (e.code !== 400 || e.migrate) throw e; }
       }
-      return { photo: 0, ...(await sendTg(app, 'sendMessage', { text: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })) };
+      return { withPhoto: 0, id: (await sendTg(app, 'sendMessage', { text: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })).message_id };
     },
   });
   let event = null;
   if (hasDc(app)) event = await dc(app, 'POST', `/guilds/${app.cfg.dc_guild}/scheduled-events`, eventBody(app, p)).catch((e) => logError(app, 'evento Discord', e));
-  await app.run(`UPDATE parties SET dc_msg=?, tg_msg=?, tg_photo=?, dc_event=? WHERE id=?`, res.dc?.id ?? null, res.tg?.message_id ?? null, res.tg?.photo ?? 0, event?.id ?? null, p.id);
+  await app.run(`UPDATE parties SET dc_msg=?, tg_msg=?, tg_photo=?, dc_event=? WHERE id=?`, res.dc?.id ?? null, res.tg?.id ?? null, res.tg?.withPhoto ?? 0, event?.id ?? null, p.id);
   return res;
 }
 
@@ -169,6 +169,11 @@ async function notify(app, p, where, textDc, textTg, all) {
       ...(p.tg_msg ? { reply_parameters: { message_id: p.tg_msg, allow_sending_without_reply: true } } : {}),
     }),
   });
+}
+
+/** Riaggancia alla serata la scheda Telegram da cui arriva la risposta, se non era stata registrata. */
+export async function adoptTgCard(app, partyId, message) {
+  await app.run(`UPDATE parties SET tg_msg=?, tg_photo=? WHERE id=? AND tg_msg IS NULL`, message.message_id, message.photo ? 1 : 0, partyId);
 }
 
 // ---- Azioni ----

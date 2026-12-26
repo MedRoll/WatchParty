@@ -44,7 +44,9 @@ export async function makeWorld({ vars = {} } = {}) {
       const m = u.pathname.split('/').pop();
       if (m === 'getMe') return J({ ok: true, result: { username: 'provabot' } });
       if (m === 'getChatMember') return members[body.user_id] ? J({ ok: true, result: { status: members[body.user_id] } }) : J({ ok: true, result: { status: 'left' } });
-      return J({ ok: true, result: { message_id: ++msg } });
+      const sent = { message_id: ++msg, date: 1, chat: { id: body?.chat_id } }; // come le risposte vere
+      if (m === 'sendPhoto') return J({ ok: true, result: { ...sent, caption: 'x', photo: [{ file_id: 'a', width: 90, height: 135 }, { file_id: 'b', width: 342, height: 513 }] } });
+      return J({ ok: true, result: { ...sent, text: 'x' } });
     }
     if (host === 'discord.com') {
       const p = u.pathname.replace('/api/v10', '');
@@ -76,7 +78,7 @@ export async function makeWorld({ vars = {} } = {}) {
     async secret() { return (await db.prepare(`SELECT v FROM kv WHERE k='tg_secret'`).first()).v; },
     async tgSend(update) { const r = await world.post('/telegram', update, { 'x-telegram-bot-api-secret-token': await world.secret() }); await wait(); return r; },
     tgMsg: (uid, text, priv) => world.tgSend({ message: { message_id: ++msg, text, chat: priv ? { id: uid, type: 'private' } : { id: -500, type: 'supergroup', title: 'Amici TG' }, from: { id: uid, first_name: 'Tele' + uid } } }),
-    tgPress: (uid, data, priv) => world.tgSend({ callback_query: { id: 'q', data, from: { id: uid, first_name: 'Tele' + uid }, message: { message_id: 7, chat: priv ? { id: uid, type: 'private' } : { id: -500, type: 'supergroup' } } } }),
+    tgPress: (uid, data, priv, extra) => world.tgSend({ callback_query: { id: 'q', data, from: { id: uid, first_name: 'Tele' + uid }, message: { message_id: 7, ...extra, chat: priv ? { id: uid, type: 'private' } : { id: -500, type: 'supergroup' } } } }),
     async dc(uid, type, data, { guild = '70000', admin = false, badSign = false } = {}) {
       const body = JSON.stringify({ type, data, guild_id: guild, application_id: '900', token: 'itok', member: { permissions: admin ? '32' : '0', nick: 'Disc' + uid, user: { id: String(uid), username: 'u' + uid } } });
       const ts = '123', sig = hex(await c.subtle.sign({ name: 'Ed25519' }, keys.privateKey, Buffer.from(ts + body + (badSign ? 'x' : ''))));

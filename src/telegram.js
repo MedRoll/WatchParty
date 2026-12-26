@@ -3,7 +3,7 @@ import { dayShort, local, whenText, parseWhen, validDate } from './time.js';
 import { personFor, logError, setCfg } from './db.js';
 import { catalog, filmFacts, filmName, getFilm, resolveFilm, setWish } from './films.js';
 import { cleanNick } from './letterboxd.js';
-import { answer, cancelParty, createParty, dayChoices, editable, loadParty, moveParty, refreshCards, TIMES, upcoming } from './parties.js';
+import { adoptTgCard, answer, cancelParty, createParty, dayChoices, editable, loadParty, moveParty, refreshCards, TIMES, upcoming } from './parties.js';
 import { createdText, linkNickname } from './discord.js';
 import { tg } from './net.js';
 
@@ -189,6 +189,7 @@ async function onButton(app, cb) {
     const own = (uid) => { if (String(uid) !== String(cb.from.id)) throw new UserError('Questa scelta spetta a chi ha scritto il comando.'); };
 
     if (kind === 'r') {
+      if (String(chat.id) === app.cfg.tg_chat) await adoptTgCard(app, +a[0], cb.message);
       const p = await answer(app, +a[0], person, a[1]);
       await toast({ yes: 'Segnato: ci sei!', maybe: 'Segnato: forse.', no: 'Segnato: non ci sei.' }[a[1]]);
       return await refreshCards(app, p);
