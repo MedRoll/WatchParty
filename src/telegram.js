@@ -9,7 +9,7 @@ import { tg } from './net.js';
 import { openPoll, parseOptions, vote } from './polls.js';
 import { rankingText, rate, rateTg } from './archive.js';
 import { approveLogin } from './login.js';
-import { EXPORT_URL, importFile, importHelp } from './import.js';
+import { importButtons, importFile, importHelp } from './import.js';
 
 export const TG_COMMANDS = [
   ['serata', 'Organizza una serata: /serata Alien domani 21:30'],
@@ -137,7 +137,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     case 'aggiungi': return addFlow(app, arg, uid, person, reply);
     case 'scegli': return reply(priv ? 'Tocca le locandine dei film che vuoi vedere. Il link è personale: non condividerlo.' : 'Ti apro la tua pagina in privato:', personalLink(app, person, priv, 'film'));
     case 'calendario': return reply(priv ? 'Dal tuo calendario rispondi alle serate e ne crei di nuove. Il link è personale: non condividerlo.' : `Il calendario del gruppo: ${app.base}`, personalLink(app, person, priv, 'io'));
-    case 'importa': return priv ? reply(importHelp, [[{ text: 'I miei dati su Letterboxd', url: EXPORT_URL }]]) : reply('Si fa in privato, bastano un paio di minuti:', [[{ text: 'Importa la watchlist', url: `https://t.me/${app.cfg.tg_bot}?start=importa` }]]);
+    case 'importa': return priv ? reply(importHelp, importButtons) : reply('Si fa in privato, bastano un paio di minuti:', [[{ text: 'Importa la watchlist', url: `https://t.me/${app.cfg.tg_bot}?start=importa` }]]);
     case 'entra': return reply(html(await approveLogin(app, arg, person)));
     case 'letterboxd': {
       const t = await linkNickname(app, person, cleanNick(arg), 'tg');

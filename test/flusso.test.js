@@ -482,7 +482,8 @@ const WL = 'Date,Name,Year,Letterboxd URI\n2026-01-01,The Matrix,1999,x\n2026-01
 test('la watchlist arriva mandando lo ZIP al bot in privato', w2do('80000', async (w2) => {
   await w2.tgMsg(3, '/serate');
   assert.match(last(await w2.since(() => w2.tgMsg(3, '/importa')), 'sendMessage').body.reply_markup.inline_keyboard[0][0].url, /start=importa$/);
-  assert.match(last(await w2.since(() => w2.tgMsg(3, '/start importa', true)), 'sendMessage').body.text, /file ZIP/);
+  const help = last(await w2.since(() => w2.tgMsg(3, '/start importa', true)), 'sendMessage').body; assert.match(help.text, /Export your data[\s\S]*file ZIP/);
+  assert.deepEqual(help.reply_markup.inline_keyboard, [[{ text: "Copia l'indirizzo", copy_text: { text: 'letterboxd.com/settings/data' } }]], 'un link aprirebbe l\'app, che non esporta');
   let c = await w2.since(() => w2.tgDoc(3, 'f1', 'letterboxd-mario-2026.zip', zip({ 'profile.csv': 'a,b\n', 'deleted/watchlist.csv': 'Name,Year\nAlien,1979\n', 'watchlist.csv': WL, 'watched.csv': 'Date,Name,Year\n1,Aliens,1986\n' })));
   assert.match(last(c, 'sendMessage').body.text, /Ricevuto: 3 film/);
   await w2.since(() => Promise.all([w2.minute(), w2.minute()])); await w2.minute();

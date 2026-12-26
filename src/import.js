@@ -4,8 +4,18 @@ import { fillDetails, importStep, queueImport } from './films.js';
 import { tg, tgFile } from './net.js';
 
 const PER_MINUTE = 12;
-export const EXPORT_URL = 'https://letterboxd.com/settings/data/';
-export const importHelp = 'Per portare qui la tua watchlist di Letterboxd:\n\n1. Apri la pagina dei tuoi dati su Letterboxd col pulsante sotto (serve l\'accesso) e scarica l\'archivio.\n2. Mandami qui in chat il file ZIP, così com\'è.\n\nDal file leggo solo la watchlist. Si fa una volta sola: se poi la aggiorni, rimandami un archivio nuovo.';
+// Sul telefono un link a letterboxd.com apre l'app, che non ha l'esportazione: l'indirizzo va copiato e incollato nel browser.
+const EXPORT = 'letterboxd.com/settings/data';
+export const importHelp = `<b>Porta qui la tua watchlist di Letterboxd</b>
+L'app di Letterboxd non permette di esportare: si fa dal browser.
+
+1. Tocca «Copia l'indirizzo» qui sotto.
+2. Apri Chrome o Safari, incollalo nella barra in alto e accedi a Letterboxd.
+3. Tocca <b>Export your data</b> e conferma: si scarica un file ZIP. Se non vedi il pulsante, dal menu del browser attiva «Sito desktop».
+4. Torna qui e mandami il file con la graffetta, così com'è.
+
+Leggo solo la watchlist. Se poi la aggiorni, rimandami un archivio nuovo.`;
+export const importButtons = [[{ text: "Copia l'indirizzo", copy_text: { text: EXPORT } }]];
 
 /** Un archivio Letterboxd mandato al bot in privato. */
 export async function importFile(app, { doc, chat, person }) {
