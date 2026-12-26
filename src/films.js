@@ -36,10 +36,10 @@ const stub = (m) => {
 const latin = (t) => !/[\u0370-\u1DFF\u2E80-\uD7FF\uF900-\uFAFF]/.test(t || '');
 
 /** Un elenco di TMDB; i titoli senza traduzione italiana si leggono in inglese. */
-async function listOf(app, path, params, { timeout, raw } = {}) {
-  const read = async (language) => ((await tmdb(app, path, { include_adult: 'false', language, ...params }, timeout))?.results || []).filter((m) => m.media_type !== 'person').map(stub).filter((f) => f.title);
-  const list = await read();
-  if (raw || params.language || list.every((f) => latin(f.title))) return list;
+async function listOf(app, path, { language: only, ...params }, { timeout, raw } = {}) {
+  const read = async (language) => ((await tmdb(app, path, { include_adult: 'false', ...params, language }, timeout))?.results || []).filter((m) => m.media_type !== 'person').map(stub).filter((f) => f.title);
+  const list = await read(only || 'it-IT');
+  if (raw || only || list.every((f) => latin(f.title))) return list;
   const en = new Map((await read('en-US').catch(() => [])).map((f) => [f.id, f.title]));
   return list.map((f) => (latin(f.title) || !latin(en.get(f.id)) ? f : { ...f, title: en.get(f.id) || f.title }));
 }
@@ -111,7 +111,7 @@ export async function getFilm(app, id, { fresh } = {}) {
   if (row?.ready && !(fresh && isShow(row) && !row.over)) return row;
   const read = (language) => tmdb(app, id < 0 ? `/tv/${-id}` : `/movie/${id}`, { append_to_response: 'credits', language });
   let d;
-  try { d = await read(); } catch (e) { if (row?.ready) return row; throw e; }
+  try { d = await read('it-IT'); } catch (e) { if (row?.ready) return row; throw e; }
   if (!d) { if (row) await app.run(`UPDATE films SET ready=1 WHERE id=?`, id); throw new UserError(id < 0 ? 'Serie non trovata.' : 'Film non trovato.'); }
   const people = (x) => ({
     by: (id < 0 ? x.created_by || [] : (x.credits?.crew || []).filter((c) => c.job === 'Director')).map((c) => c.name).slice(0, 2),

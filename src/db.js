@@ -36,13 +36,13 @@ let schemaOk = false;
 export async function ensureSchema(env) {
   if (schemaOk) return;
   const row = await env.DB.prepare(`SELECT v FROM kv WHERE k='schema'`).first().catch(() => null);
-  if (row?.v !== '8') {
+  if (row?.v !== '9') {
     if (row) for (const [table, cols] of Object.entries(ADDED)) for (const col of cols) {
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
     }
-    // Le schede con nomi in alfabeti non latini si rileggono, per avere la versione inglese
-    const again = `UPDATE films SET ready=0 WHERE title||COALESCE(director,'')||COALESCE(actor1,'')||COALESCE(actor2,'') GLOB '*[぀-ヿ一-鿿가-힣Ѐ-ӿ]*'`;
-    await env.DB.batch([...SCHEMA, again, `INSERT INTO kv VALUES('schema','8') ON CONFLICT(k) DO UPDATE SET v='8'`].map((s) => env.DB.prepare(s)));
+    // Le schede si rileggono tutte, poche al minuto: titoli in italiano e nomi leggibili anche per i film giapponesi, greci...
+    const again = `UPDATE films SET ready=0`;
+    await env.DB.batch([...SCHEMA, again, `INSERT INTO kv VALUES('schema','9') ON CONFLICT(k) DO UPDATE SET v='9'`].map((s) => env.DB.prepare(s)));
   }
   schemaOk = true;
 }

@@ -232,7 +232,7 @@ test('aggiornamento: il database già in uso conserva le serate', async () => {
     const old = SCHEMA.map((x) => x.replace(/, tbd INTEGER DEFAULT 0, dc_chan[^)]*checked INTEGER DEFAULT 0/, '').replace(', src TEXT', '')); assert.notDeepEqual(old, SCHEMA);
     await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
     const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
-    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '8');
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '9');
   } finally { await w2.mf.dispose(); }
 });
 
@@ -561,4 +561,12 @@ test('serie e anime dai bot: scelta chiara, suggerimenti, titolo a mano, votazio
   await w2.cmd(10, 'serie', { titolo: 'Fargo', giorno: day(3), ora: '21:00' }); let p = await row1(w2, "SELECT * FROM parties WHERE title='Fargo'"); assert.deepEqual([p.film_id, p.kind, p.rep_days], [-348, 'serie tv', 7]);
   await w2.cmd(10, 'serie', { titolo: 'Serie inventata', tipo: 'anime', giorno: day(4), ora: '21:00' }); p = await row1(w2, "SELECT * FROM parties WHERE title='Serie inventata'"); assert.deepEqual([p.film_id, p.kind], [null, 'anime']);
   c = await w2.since(() => w2.cmd(10, 'vota', { film: 'id:-30991', date: 'domani 21:30, dopodomani 21:00' })); p = await row1(w2, 'SELECT * FROM parties ORDER BY id DESC LIMIT 1'); assert.deepEqual([p.title, p.film_id, p.kind, p.status], ['Cowboy Bebop', -30991, 'anime', 'idea']);
+}));
+
+test('i titoli si chiedono in italiano: elenchi, ricerca e schede', w2do('80000', async (w2) => {
+  await w2.cmd(10, 'calendario'); const t = await w2.token('dc', 10);
+  assert.ok((await w2.api('films?tab=popolari')).films.some((f) => f.title === 'Aliens - Scontro finale'));
+  for (const q of ['aliens', 'aliens&tipo=film']) assert.equal((await w2.api('films?tab=popolari&q=' + q)).films[0].title, 'Aliens - Scontro finale');
+  assert.equal((await w2.api('wish', t, { film: 679, on: true })).film.title, 'Aliens - Scontro finale');
+  assert.ok(w2.calls.filter((c) => c.host === 'api.themoviedb.org' && !c.path.endsWith('/configuration')).every((c) => c.lang), 'la lingua è sempre indicata');
 }));
