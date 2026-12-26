@@ -84,7 +84,10 @@ function fitTitle() {
   for (let i = 0; i < 3 && h.scrollWidth > h.clientWidth; i++) h.style.fontSize = Math.max(28, Math.floor(parseFloat(getComputedStyle(h).fontSize) * h.clientWidth / h.scrollWidth) - 1) + 'px';
   h.style.overflowWrap = '';
 }
-addEventListener('resize', fitTitle); document.fonts?.ready.then(fitTitle);
+// La larghezza cambia anche quando compare la barra di scorrimento o arriva il carattere del sito.
+let heroW = 0;
+new ResizeObserver(([e]) => { const w = Math.round(e.contentRect.width); if (w !== heroW) { heroW = w; requestAnimationFrame(fitTitle); } }).observe($('hero'));
+document.fonts?.ready.then(fitTitle); document.fonts?.addEventListener?.('loadingdone', fitTitle);
 function drawHero() {
   const box = $('hero'), p = all().find((x) => x.id === sel);
   if (!p) {
