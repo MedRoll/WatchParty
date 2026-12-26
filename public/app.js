@@ -339,7 +339,7 @@ $('year').onchange = () => loadSeen($('year').value);
 
 // ---- Importazione: il file resta nel browser, al server vanno solo titolo e anno ----
 $('imp').onclick = () => { err($('dimp')); $('istat').textContent = ''; $('icopy').textContent = "copia l'indirizzo"; $('dimp').showModal(); };
-$('icopy').onclick = async () => { const a = 'letterboxd.com/settings/data'; try { await navigator.clipboard.writeText(a); $('icopy').textContent = 'indirizzo copiato'; } catch { prompt('Copia questo indirizzo:', a); } };
+$('icopy').onclick = async () => { const a = 'letterboxd.com/data/export'; try { await navigator.clipboard.writeText(a); $('icopy').textContent = 'indirizzo copiato'; } catch { prompt('Copia questo indirizzo:', a); } };
 $('ifile').onchange = async (ev) => {
   const file = ev.target.files[0]; if (!file) return;
   err($('dimp')); ev.target.disabled = true;

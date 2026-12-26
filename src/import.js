@@ -4,15 +4,21 @@ import { fillDetails, importStep, queueImport } from './films.js';
 import { tg, tgFile } from './net.js';
 
 const PER_MINUTE = 12;
-// Sul telefono un link a letterboxd.com apre l'app, che non ha l'esportazione: l'indirizzo va copiato e incollato nel browser.
-const EXPORT = 'letterboxd.com/settings/data';
+// Sul telefono i link e i pulsanti di letterboxd.com aprono l'app, che non ha l'esportazione: l'indirizzo diretto va incollato nel browser.
+const EXPORT = 'letterboxd.com/data/export';
 export const importHelp = `<b>Porta qui la tua watchlist di Letterboxd</b>
-L'app di Letterboxd non permette di esportare: si fa dal browser.
+L'app di Letterboxd non permette di esportare.
 
-1. Tocca «Copia l'indirizzo» qui sotto.
-2. Apri Chrome o Safari, incollalo nella barra in alto e accedi a Letterboxd.
-3. Tocca <b>Export your data</b> e conferma: si scarica un file ZIP. Se non vedi il pulsante, dal menu del browser attiva «Sito desktop».
-4. Torna qui e mandami il file con la graffetta, così com'è.
+<b>Dal PC (più semplice)</b>
+Apri ${EXPORT} nel browser, accedi e si scarica un file ZIP. Poi mandamelo da Telegram, oppure caricalo sul sito: Film, "Importa da Letterboxd".
+
+<b>Dal telefono</b>
+1. Tocca «Copia l'indirizzo» e incollalo nella barra in alto di Chrome o Safari.
+2. Accedi a Letterboxd: si scarica un file ZIP.
+3. Se si apre l'app, torna nel browser e incolla di nuovo lo stesso indirizzo, senza toccare pulsanti.
+4. Mandami qui il file con la graffetta.
+
+Su Android, se l'app continua ad aprirsi: Impostazioni, App, Letterboxd, "Apri per impostazione predefinita", e disattiva "Apri link supportati".
 
 Leggo solo la watchlist. Se poi la aggiorni, rimandami un archivio nuovo.`;
 export const importButtons = [[{ text: "Copia l'indirizzo", copy_text: { text: EXPORT } }]];
