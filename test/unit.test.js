@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { local, parseWhen, toUnix, whenText } from '../src/time.js';
+import { findWhen, local, parseWhen, toUnix, whenText } from '../src/time.js';
 import { cleanNick, parseRss, slugQueries } from '../src/letterboxd.js';
 import { pickBest } from '../src/films.js';
 
@@ -56,4 +56,18 @@ test('sceglie il film giusto tra gli omonimi', () => {
   assert.equal(pickBest(l, 'Dune', 1984).film.id, 1);
   assert.equal(pickBest(l, 'Dune').film.id, 2);
   assert.equal(pickBest([], 'x'), null);
+});
+
+test('trova la data nel testo libero di una proposta', () => {
+  const f = (s) => { const r = findWhen(s, now, TZ); return [r.date, r.time]; };
+  assert.deepEqual(f('Tocca esserci, oggettivamente il miglior film della Disney LUNEDì 28 DICEMBRE'), ['2026-12-28', null]);
+  assert.deepEqual(f('Il 29 dicembre dalle 17:00 Arkaraoke su ds'), ['2026-12-29', '17:00']);
+  assert.deepEqual(f('martedì 29 alle 21.30 puntuali'), ['2026-12-29', '21:30']);
+  assert.deepEqual(f('ci vediamo il 3/1 ore 21'), ['2027-01-03', '21:00']);
+  assert.deepEqual(f('domani sera 21:30'), ['2026-12-27', '21:30']);
+  assert.deepEqual(f('sabato alle 18'), ['2027-01-02', '18:00']);
+  for (const s of ['un film da sabato sera', 'Black Clover Ep 179', 'primi 2 episodi da 1h', 'episodi 1-4', 'voto 9/10 bellissimo', 'uscito il 3 dicembre', '1917']) assert.equal(f(s)[0], null, s);
+  const post = toUnix('2026-12-21', '22:59', TZ); // il post vero di esempio
+  assert.deepEqual(findWhen('Tocca esserci, oggettivamente il miglior film della Disney\nLUNEDì 28 DICEMBRE', post, TZ), { date: '2026-12-28', time: null });
+  assert.deepEqual(f('primi 2 episodi da 1h, dura 2 ore'), [null, null]);
 });

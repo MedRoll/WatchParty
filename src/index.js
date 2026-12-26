@@ -5,6 +5,7 @@ import { handleTelegram } from './telegram.js';
 import { handleApi, calendarFeed } from './web.js';
 import { handleSetup } from './setup.js';
 import { tickParties } from './parties.js';
+import { syncPosts } from './posts.js';
 import { syncDueDiaries } from './letterboxd.js';
 import { fillDetails, importStep } from './films.js';
 
@@ -25,6 +26,8 @@ export default {
     const app = await makeApp(env, ctx);
     const step = (name, p) => p.catch((e) => logError(app, name, e));
     await step('promemoria', tickParties(app));
+    // Quando arrivano proposte nuove dal forum, il resto aspetta il giro dopo.
+    if (await step('proposte dal forum', syncPosts(app))) return;
     // Il resto si alterna, per restare nei limiti del piano gratuito.
     const turn = Math.floor(event.scheduledTime / 300000) % 2;
     if (turn) await step('diari Letterboxd', syncDueDiaries(app));

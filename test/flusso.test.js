@@ -228,10 +228,10 @@ test('Telegram: spostare con un orario preciso, o solo il giorno', async () => {
 test('aggiornamento: il database già in uso conserva le serate', async () => {
   const w2 = await makeWorld();
   try {
-    const old = SCHEMA.map((x) => x.replace(', tbd INTEGER DEFAULT 0, dc_chan TEXT, kind TEXT', '')); assert.notDeepEqual(old, SCHEMA);
+    const old = SCHEMA.map((x) => x.replace(', tbd INTEGER DEFAULT 0, dc_chan TEXT, kind TEXT, poster TEXT', '')); assert.notDeepEqual(old, SCHEMA);
     await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
     const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
-    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '3');
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '4');
   } finally { await w2.mf.dispose(); }
 });
 
@@ -251,10 +251,72 @@ test('forum Discord: ogni serata diventa un post con etichetta, avvisi e titolo 
     assert.ok(c.some((x) => x.method === 'POST' && x.path.endsWith(`/channels/${row.dc_chan}/messages`)), 'gli avvisi vanno nel post');
     c = await w2.since(() => w2.cmd(10, 'annulla', { serata: '1' })); assert.match(c.find((x) => x.body?.name && x.path.endsWith(`/channels/${row.dc_chan}`)).body.name, /^ANNULLATA/);
     const t = await w2.token('dc', 10);
-    for (const [kind, tag] of [['serie tv', '2'], ['manga', '5'], ['inventato', '5']]) {
+    for (const [kind, tag] of [['serie tv', '2'], ['manga', '4'], ['inventato', '5']]) {
       c = await w2.since(() => w2.api('party', t, { title: 'Prova ' + kind, kind, date: day(4), tbd: true })); assert.deepEqual(last(c, '/channels/82000/threads').body.applied_tags, [tag]);
     }
     assert.match(last(c, '/channels/82000/threads').body.name, /ora da decidere$/);
     c = await w2.since(() => w2.post('/api/setup', { key: 'chiave-di-prova', action: 'test' })); assert.ok(!last(c, '/threads'));
+  } finally { await w2.mf.dispose(); }
+});
+
+test('dal forum al sito: post vecchi in silenzio, post nuovi con scheda, date riconosciute', async () => {
+  const w2 = await makeWorld();
+  try {
+    await w2.setup('82000');
+    assert.ok(w2.flags & (1 << 19), 'il bot chiede di poter leggere il testo dei messaggi');
+    const dmy = (n) => { const [y, m, d] = day(n).split('-'); return `${+d}/${+m}/${y}`; };
+    w2.addPost('Black Clover Ep 179', 'chi c\'è? <@50>', '3', { ago: 5 * 86400 });
+    w2.addPost('Film di ieri', `Il ${dmy(-3)} dalle 17:00`, '1', { ago: 6 * 86400 });
+    w2.addPost('Un manga insieme', 'leggiamo!', '4', { ago: 86400 }); const other = w2.addPost('Arkaraoke', 'karaoke', '5', { ago: 86400, nth: 7 }); w2.addPost('Senza etichetta', 'boh', null, { ago: 86400, nth: 8 });
+    let c = await w2.since(() => w2.tick());
+    assert.equal(c.filter((x) => x.method === 'POST' && /messages$|sendMessage|sendPhoto/.test(x.path)).length, 0, 'nessun messaggio per i post già presenti');
+    const t = await w2.token('dc', 50); let s = await w2.api('state', t);
+    assert.deepEqual(s.ideas.map((p) => [p.title, p.kind, p.poster, p.host, p.date]), [['Black Clover Ep 179', 'anime', '/clover.jpg', 'Autore 50', null]]);
+    assert.equal(s.parties.length, 0, 'la serata già passata non entra');
+
+    await new Promise((r) => setTimeout(r, 1100));
+    const film = w2.addPost('Parasite', `Tocca esserci! ${dmy(2)} alle 21:30 https://x.y/z`, '1', { ago: 0, user: 51 });
+    const idea = w2.addPost('Serata a sorpresa', 'scegliamo insieme', '2', { ago: 0, user: 52, nth: 1 });
+    c = await w2.since(() => Promise.all([w2.tick(), w2.tick()]));
+    s = await w2.api('state', t);
+    assert.deepEqual(s.parties.map((p) => [p.title, p.date, p.time, p.film.director, p.host]), [['Parasite (2019)', day(2), '21:30', 'Bong Joon-ho', 'Autore 51']]);
+    assert.deepEqual(s.ideas.map((p) => p.title), ['Serata a sorpresa', 'Black Clover Ep 179']);
+    const cards = c.filter((x) => x.path.endsWith(`/channels/${film.id}/messages`)); assert.equal(cards.length, 1); assert.doesNotMatch(cards[0].body.content, /@everyone/);
+    assert.equal(c.filter((x) => /sendPhoto|sendMessage/.test(x.path)).length, 2, 'una volta sola su Telegram, per ciascuna'); assert.ok(last(c, '/scheduled-events')); assert.ok(!last(c, '/channels/82000/threads'), 'non apre un secondo post');
+
+    // si risponde e si fissa la data
+    const id = s.ideas[0].id;
+    c = await w2.since(() => w2.dc(10, 3, { custom_id: `r:${id}:yes` })); assert.match(last(c, '').body.caption || last(c, '').body.text, /data da decidere[\s\S]*Mi interessa \(2\)/);
+    assert.match((await w2.api('move', t, { party: id, date: day(4), time: '21:00' })).error, /solo chi ha creato/);
+    c = await w2.since(() => w2.cmd(52, 'sposta', { serata: String(id), ora: '21:00' })); assert.match(last(c, '@original').body.content, /indica anche quello/);
+    c = await w2.since(() => w2.cmd(52, 'sposta', { serata: String(id), giorno: day(4) }));
+    assert.match(c.find((x) => x.path.endsWith(`/channels/${idea.id}/messages`)).body.content, /Data decisa/);
+    s = await w2.api('state', t); assert.ok(s.parties.some((p) => p.id === id && p.tbd && p.date === day(4)));
+
+    // l'autore aggiunge la data al post; un altro post viene cancellato
+    const later = w2.addPost('Matrix', 'quando volete', '1', { ago: 0, user: 53, nth: 2 }), gone = w2.addPost('Boh', 'mah', '3', { ago: 0, user: 53, nth: 3 });
+    await w2.tick(); s = await w2.api('state', t); assert.equal(s.ideas.length, 3);
+    later.msg.content = `facciamo il ${dmy(6)}`; later.msg.edited_timestamp = new Date().toISOString(); gone.msg = null;
+    await w2.db.prepare('UPDATE posts SET checked=0').run(); for (let i = 0; i < 3; i++) await w2.tick();
+    s = await w2.api('state', t); assert.ok(s.parties.some((p) => p.title === 'Matrix (1999)' && p.date === day(6))); assert.deepEqual(s.ideas.map((p) => p.title), ['Black Clover Ep 179']);
+
+    // nel post cambia solo l'ora: il giorno spostato dal sito non viene toccato
+    await w2.api('move', await w2.token('dc', 51), { party: s.parties.find((p) => p.title.startsWith('Parasite')).id, date: day(7), time: '20:00' });
+    film.msg.content = `Tocca esserci! ${dmy(2)} alle 22:15`; film.msg.edited_timestamp = new Date().toISOString();
+    await w2.db.prepare('UPDATE posts SET checked=0').run(); for (let i = 0; i < 3; i++) await w2.tick();
+    s = await w2.api('state', t); assert.deepEqual(s.parties.filter((p) => p.title.startsWith('Parasite')).map((p) => [p.date, p.time]), [[day(7), '22:15']]);
+    // etichetta corretta dopo: ora entra
+    other.applied_tags = ['3']; await w2.tick(); s = await w2.api('state', t); assert.deepEqual(s.ideas.map((p) => p.title), ['Arkaraoke', 'Black Clover Ep 179']);
+    await w2.api('cancel', await w2.token('dc', 50), { party: s.ideas[0].id }); s = await w2.api('state', t);
+
+    // una proposta ritirata non torna; il calendario non contiene proposte senza data
+    c = await w2.since(() => w2.api('cancel', t, { party: s.ideas[0].id })); assert.match(last(c, 'sendMessage').body.text, /Proposta ritirata/);
+    await w2.tick(); assert.equal((await w2.api('state', t)).ideas.length, 0);
+    assert.doesNotMatch(await (await w2.mf.dispatchFetch(w2.base + '/calendario.ics')).text(), /1970|Black Clover/);
+
+    // senza accesso al canale: errore visibile in configurazione, promemoria comunque attivi
+    w2.down.add('discord.com'); await w2.tick(); w2.down.clear();
+    const st = await (await w2.post('/api/setup', { key: 'chiave-di-prova' })).json(); assert.match(st.discord.forum.last.error, /giù/); assert.equal(st.discord.forum.reads, true);
+    const ok = await (await w2.post('/api/setup', { key: 'chiave-di-prova', action: 'sync' })).json(); assert.equal(ok.discord.forum.last.error, undefined);
   } finally { await w2.mf.dispose(); }
 });

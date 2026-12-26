@@ -30,6 +30,7 @@ export async function makeWorld({ vars = {} } = {}) {
         const q = u.searchParams.get('query').toLowerCase(), y = u.searchParams.get('year');
         return J({ results: Object.keys(FILMS).map((id) => film(id, lang)).filter((f) => (f.title + '|' + f.original_title).toLowerCase().includes(q) && (!y || f.release_date.startsWith(y))) });
       }
+      if (u.pathname.endsWith('/search/tv')) return J({ results: [{ name: 'Black Clover', original_name: 'ブラッククローバー', poster_path: '/clover.jpg' }].filter((x) => x.name.toLowerCase() === u.searchParams.get('query').toLowerCase()) });
       if (u.pathname.endsWith('/discover/movie')) return J({ results: Object.keys(FILMS).map((id) => film(id, lang)) });
       if (u.pathname.includes('/find/')) return J({ movie_results: [film(348)] });
       const id = u.pathname.split('/').pop(), f = FILMS[id];
@@ -50,11 +51,14 @@ export async function makeWorld({ vars = {} } = {}) {
     }
     if (host === 'discord.com') {
       const p = u.pathname.replace('/api/v10', '');
-      if (p === '/applications/@me') { if (body) { endpoint = body.interactions_endpoint_url; } return J({ id: '900', name: 'Prova', verify_key: pub, interactions_endpoint_url: endpoint }); }
+      if (p === '/applications/@me') { if (body) { endpoint = body.interactions_endpoint_url; } return J({ id: '900', name: 'Prova', verify_key: pub, flags: (world.flags |= body?.flags || 0), interactions_endpoint_url: endpoint }); }
       if (p === '/users/@me/guilds') return J([{ id: '70000', name: 'Amici' }]);
       if (p.endsWith('/channels')) return J([{ id: '80000', name: 'annunci', type: 0, position: 1 }, { id: '81000', name: 'Cinema', type: 2, position: 2 }, { id: '82000', name: 'proposte-watchparty', type: 15, position: 3 }]);
       if (p === '/channels/80000' && !body) return J({ id: '80000', type: 0 });
-      if (p === '/channels/82000' && !body) return J({ id: '82000', type: 15, flags: 16, available_tags: [{ id: '1', name: 'film' }, { id: '2', name: 'serie tv' }, { id: '3', name: 'anime' }, { id: '5', name: 'altro' }] });
+      if (p === '/channels/82000' && !body) return J({ id: '82000', type: 15, flags: 16, available_tags: [{ id: '1', name: 'film' }, { id: '2', name: 'serie tv' }, { id: '3', name: 'anime' }, { id: '4', name: 'manga' }, { id: '5', name: 'altro' }] });
+      if (p.endsWith('/threads/active')) return J({ threads: world.threads.map(({ msg, ...t }) => t) });
+      const post = call.method === 'GET' && world.threads.find((t) => p === `/channels/${t.id}/messages/${t.id}`);
+      if (post) return post.msg ? J(post.msg) : J({ message: 'Unknown Message' }, 404);
       if (p === '/channels/82000/threads') { const id = String(++msg); return J({ id, message: { id } }); }
       if (world.archived && call.method === 'PATCH' && p.includes('/messages/')) { return J({ message: 'Thread is archived', code: 50083 }, 400); }
       if (body?.archived === false) world.archived = false;
@@ -71,7 +75,12 @@ export async function makeWorld({ vars = {} } = {}) {
   const base = 'https://wp.test', db = await mf.getD1Database('DB');
   const wait = () => new Promise((r) => setTimeout(r, 250));
   const world = {
-    mf, db, calls, down, diary: 0, wait, base,
+    mf, db, calls, down, diary: 0, threads: [], flags: 0,
+    /** Un post scritto a mano nel forum, `ago` secondi fa. */
+    addPost(name, content, tag, { ago = 60, user = 50, nth = 0 } = {}) {
+      const id = String((BigInt(Date.now() - ago * 1000) - 1420070400000n) << 22n | BigInt(nth)), t = { id, name, parent_id: '82000', owner_id: String(user), flags: 0, applied_tags: tag ? [tag] : [], msg: { id, content, author: { id: String(user), username: 'autore' + user, global_name: 'Autore ' + user } } };
+      world.threads.push(t); return t;
+    }, wait, base,
     since(fn) { const n = calls.length; return fn().then(wait).then(() => calls.slice(n)); },
     post: (path, body, headers = {}) => mf.dispatchFetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }),
     async setup(channel = '80000') {

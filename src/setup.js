@@ -4,9 +4,10 @@ import { tmdbCheck } from './films.js';
 import { COMMANDS } from './discord.js';
 import { TG_COMMANDS } from './telegram.js';
 import { dc, tg, hasDc, hasTg } from './net.js';
+import { syncPosts } from './posts.js';
 
-// Vedere il canale, scrivere, incorporare link, menzionare @everyone, entrare in vocale, gestire e creare eventi, scrivere nei post dei forum
-const PERMS = [10n, 11n, 14n, 17n, 20n, 33n, 38n, 44n].reduce((a, b) => a | (1n << b), 0n).toString();
+// Vedere il canale, scrivere, incorporare link, menzionare @everyone, entrare in vocale, gestire e creare eventi, leggere e scrivere nei post dei forum
+const PERMS = [10n, 11n, 14n, 16n, 17n, 20n, 33n, 38n, 44n].reduce((a, b) => a | (1n << b), 0n).toString();
 
 export async function handleSetup(app, req, url) {
   const b = await req.json().catch(() => ({}));
@@ -16,6 +17,7 @@ export async function handleSetup(app, req, url) {
   try {
     if (app.base !== url.origin) await setCfg(app, { base: url.origin }), app.base = url.origin;
     if (b.action === 'discord') await saveDiscord(app, b);
+    if (b.action === 'sync') await syncPosts(app, 6);
     if (b.action === 'test') return json({ test: await sendTest(app) });
     return json(await install(app));
   } catch (e) {
@@ -49,7 +51,11 @@ async function installTelegram(app) {
 
 async function installDiscord(app) {
   const a = await dc(app, 'GET', '/applications/@me');
-  await setCfg(app, { dc_app: a.id, dc_key: a.verify_key });
+  // Senza questo consenso Discord nasconde il testo dei messaggi: serve per leggere le proposte del forum.
+  const READ = (1 << 18) | (1 << 19);
+  let reads = !!(a.flags & READ);
+  if (!reads) reads = await dc(app, 'PATCH', '/applications/@me', { flags: (a.flags || 0) | (1 << 19) }).then((r) => !!(r.flags & READ), () => false);
+  await setCfg(app, { dc_app: a.id, dc_key: a.verify_key, dc_reads: reads ? '1' : '' });
   let endpoint = null;
   if (a.interactions_endpoint_url !== `${app.base}/discord`) {
     endpoint = await dc(app, 'PATCH', '/applications/@me', { interactions_endpoint_url: `${app.base}/discord` }).then(() => null, (e) => e.message);
@@ -67,6 +73,7 @@ async function installDiscord(app) {
     ok: true, bot: a.name, endpointError: endpoint, endpoint: `${app.base}/discord`, guilds: out,
     invite: `https://discord.com/oauth2/authorize?client_id=${a.id}&scope=bot+applications.commands&permissions=${PERMS}`,
     chosen: c.dc_channel ? { guild: c.dc_guild, channel: c.dc_channel, voice: c.dc_voice || '', ping: c.dc_ping || '' } : null,
+    forum: c.dc_forum ? { reads, last: c.dc_sync ? JSON.parse(c.dc_sync) : null, posts: (await app.one(`SELECT COUNT(party_id) n FROM posts`)).n } : null,
   };
 }
 

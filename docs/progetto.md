@@ -10,6 +10,8 @@
 - Nessuna password Letterboxd e nessun download obbligatorio: nickname una volta, scelta dei film con un tocco, rimozione automatica dei film segnati nel diario (feed RSS pubblico).
 - Ora da decidere: il giorno si fissa subito, l'ora dopo, con avviso al gruppo.
 - Annunci Discord in un canale di testo o in un forum (un post per serata, etichetta secondo il tipo).
+- Forum Discord nei due sensi: i post scritti a mano con etichetta film, serie tv o anime entrano nel sito; giorno e ora si leggono dal testo; senza data diventano "Proposte senza data". Esclusi manga, altro e senza etichetta (solo visione, non lettura).
+- Risposte: Mi interessa, Forse, No.
 - Grafica "Manifesto": tema Notte di base, Giallo a scelta con un pulsante.
 - Escluso: lettura automatica delle pagine watchlist (vietata dai termini di Letterboxd). L'archivio esportato ufficialmente è una scorciatoia facoltativa.
 
@@ -26,6 +28,7 @@
 | src/letterboxd.js | nickname, RSS, link |
 | src/parties.js | serate, risposte, annunci, promemoria |
 | src/discord.js, src/telegram.js | comandi e pulsanti |
+| src/posts.js | proposte dal forum Discord |
 | src/web.js, src/setup.js | API del sito, calendario .ics, configurazione |
 | public/ | sito |
 

@@ -2,7 +2,7 @@ import { UserError, json, cut } from './util.js';
 import { TBD, addDays, local } from './time.js';
 import { personByToken, logError } from './db.js';
 import { catalog, fillDetails, filmFacts, importStep, popularFilms, queueImport, searchFilms, setWish } from './films.js';
-import { answer, between, cancelParty, createParty, duration, loadParty, moveParty, refreshCards } from './parties.js';
+import { answer, between, cancelParty, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards } from './parties.js';
 
 const filmOut = (f) => f && { id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0 };
 
@@ -40,22 +40,23 @@ export async function handleApi(app, req, url) {
 
 /** Chi non ha il link personale vede il programma, ma non i nomi. */
 async function state(app, me) {
-  const list = await between(app, app.now - 62 * 86400, app.now + 366 * 86400);
-  const rs = await app.all(`SELECT r.party_id, r.person_id, r.answer, p.name FROM rsvps r JOIN people p ON p.id=r.person_id JOIN parties x ON x.id=r.party_id WHERE x.starts > ? ORDER BY p.name`, app.now - 62 * 86400);
+  const [list, props] = await Promise.all([between(app, app.now - 62 * 86400, app.now + 366 * 86400), ideas(app)]);
+  const rs = await app.all(`SELECT r.party_id, r.person_id, r.answer, p.name FROM rsvps r JOIN people p ON p.id=r.person_id JOIN parties x ON x.id=r.party_id WHERE x.starts > ? OR x.status='idea' ORDER BY p.name`, app.now - 62 * 86400);
   const by = Map.groupBy(rs, (r) => r.party_id);
+  const view = (p) => {
+    const a = by.get(p.id) || [], idea = isIdea(p), l = idea ? {} : local(p.starts, app.tz);
+    return {
+      id: p.id, title: p.title, starts: p.starts, ends: p.starts + duration(p), date: l.date || null, time: p.tbd ? null : l.time, tbd: !!p.tbd, idea, note: p.note, off: p.status === 'off',
+      film: filmOut(p.film), poster: p.film?.poster || p.poster, kind: p.kind, host: me ? p.hostname : null, edit: !!me && p.status !== 'off' && (idea || p.starts > app.now) && (!!me.admin || p.host === me.id),
+      mine: me ? a.find((r) => r.person_id === me.id)?.answer || null : null,
+      count: { yes: a.filter((r) => r.answer === 'yes').length, maybe: a.filter((r) => r.answer === 'maybe').length },
+      names: me ? { yes: a.filter((r) => r.answer === 'yes').map((r) => r.name), maybe: a.filter((r) => r.answer === 'maybe').map((r) => r.name) } : null,
+    };
+  };
   return {
     now: app.now, tz: app.tz, today: local(app.now, app.tz).date,
     me: me && { name: me.name, letterboxd: me.lb, diaryError: me.lb_error },
-    parties: list.filter((p) => p.status === 'on' || p.starts > app.now).map((p) => {
-      const a = by.get(p.id) || [], l = local(p.starts, app.tz);
-      return {
-        id: p.id, title: p.title, starts: p.starts, ends: p.starts + duration(p), date: l.date, time: p.tbd ? null : l.time, tbd: !!p.tbd, note: p.note, off: p.status !== 'on',
-        film: filmOut(p.film), kind: p.kind, host: me ? p.hostname : null, edit: !!me && p.status === 'on' && p.starts > app.now && (!!me.admin || p.host === me.id),
-        mine: me ? a.find((r) => r.person_id === me.id)?.answer || null : null,
-        count: { yes: a.filter((r) => r.answer === 'yes').length, maybe: a.filter((r) => r.answer === 'maybe').length },
-        names: me ? { yes: a.filter((r) => r.answer === 'yes').map((r) => r.name), maybe: a.filter((r) => r.answer === 'maybe').map((r) => r.name) } : null,
-      };
-    }),
+    parties: list.filter((p) => p.status === 'on' || p.starts > app.now).map(view), ideas: props.map(view),
   };
 }
 

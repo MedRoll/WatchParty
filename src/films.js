@@ -41,6 +41,30 @@ export function pickBest(list, q, year) {
   return best && { film: best, exact: score(best) >= (year ? 130 : 100) };
 }
 
+/** Toglie dal titolo di un post ciò che non fa parte dell'opera: "Black Clover Ep 179" -> "Black Clover" */
+export const cleanTitle = (t) => t.replace(/[\u{1F000}-\u{1FFFF}\u2600-\u27BF]/gu, ' ')
+  .replace(/\b(ep|epis\w*|stagion\w*|season|parte)\b\.?\s*\d.*$/i, '').replace(/\s+con\s+\S.*$/i, '').replace(/\b(serie\s*tv|anime|manga|film|watch\s*party)\b/gi, ' ').replace(/[\s:,.–-]+$/, '').replace(/\s+/g, ' ').trim();
+const titles = (t) => [...new Set([t.trim(), cleanTitle(t)])].filter(Boolean);
+
+/** Solo se il titolo coincide davvero: meglio nessuna locandina che quella sbagliata. */
+export async function exactFilm(app, title) {
+  for (const t of titles(title)) {
+    const m = t.match(/^(.+?)\s*\((\d{4})\)$/), q = m ? m[1] : t, year = m ? +m[2] : undefined;
+    const b = pickBest(await searchFilms(app, q, { year }), q, year);
+    if (b?.exact) return b.film.id;
+  }
+  return null;
+}
+export async function showPoster(app, title) {
+  const list = titles(title);
+  for (const [q, language] of [...list.map((t) => [t, 'en-US']), [list.at(-1), 'it-IT']]) {
+    const d = await tmdb(app, '/search/tv', { query: q, include_adult: 'false', language });
+    const hit = (d?.results || []).find((x) => norm(x.name) === norm(q) || norm(x.original_name) === norm(q));
+    if (hit?.poster_path) return hit.poster_path;
+  }
+  return null;
+}
+
 /** Scheda completa: titolo, anno, durata, regista, due attori. Salvata una volta sola. */
 export async function getFilm(app, id) {
   const row = await app.one(`SELECT * FROM films WHERE id=?`, id);

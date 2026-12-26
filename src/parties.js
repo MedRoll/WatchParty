@@ -1,6 +1,6 @@
 import { UserError, html, md, cut, norm, plural } from './util.js';
 import { TBD, dayShort, local, toUnix, validDate, validTime, whenText, addDays } from './time.js';
-import { getFilm, filmName, filmFacts } from './films.js';
+import { getFilm, filmName, filmFacts, showPoster } from './films.js';
 import { tg, dc, hasTg, hasDc } from './net.js';
 import { logError } from './db.js';
 
@@ -13,17 +13,20 @@ const FLAGS = new Set(['r_am', 'r_30', 'started', 'ended']);
 
 /** Con l'ora da decidere la serata occupa la giornata: vale fino a mezzanotte. */
 export const duration = (p) => (p.tbd ? 60 : ((p.film?.runtime || 130) + 20) * 60);
-export const when = (app, p) => whenText(p.starts, app.now, app.tz, !!p.tbd);
+// status: 'on' in programma, 'idea' proposta senza data, 'off' annullata
+export const isIdea = (p) => p.status === 'idea';
+const art = (p) => p.film?.poster || p.poster;
+export const when = (app, p) => (isIdea(p) ? 'data da decidere' : whenText(p.starts, app.now, app.tz, !!p.tbd));
 const dcWhen = (app, p) => (p.tbd ? when(app, p) : `<t:${p.starts}:F>`);
 
 // ---- Lettura ----
 
 function shape(r) {
   if (!r) return null;
-  const film = r.fid ? { id: r.fid, title: r.ftitle, year: r.year, runtime: r.runtime, director: r.director, actor1: r.actor1, actor2: r.actor2, poster: r.poster } : null;
+  const film = r.fid ? { id: r.fid, title: r.ftitle, year: r.year, runtime: r.runtime, director: r.director, actor1: r.actor1, actor2: r.actor2, poster: r.fposter } : null;
   return { ...r, film };
 }
-const SELECT = `SELECT p.*, f.id fid, f.title ftitle, f.year, f.runtime, f.director, f.actor1, f.actor2, f.poster, h.name hostname
+const SELECT = `SELECT p.*, f.id fid, f.title ftitle, f.year, f.runtime, f.director, f.actor1, f.actor2, f.poster fposter, h.name hostname
   FROM parties p LEFT JOIN films f ON f.id=p.film_id LEFT JOIN people h ON h.id=p.host`;
 
 export async function loadParty(app, id) {
@@ -41,8 +44,11 @@ export async function upcoming(app, limit = 25) {
 export async function between(app, from, to) {
   return (await app.all(`${SELECT} WHERE p.starts BETWEEN ? AND ? ORDER BY p.starts LIMIT 400`, from, to)).map(shape);
 }
+export async function ideas(app, limit = 40) {
+  return (await app.all(`${SELECT} WHERE p.status='idea' AND p.created > ? ORDER BY p.id DESC LIMIT ?`, app.now - 90 * 86400, limit)).map(shape);
+}
 export async function editable(app, person) {
-  return (await upcoming(app)).filter((p) => p.starts > app.now && (person.admin || p.host === person.id));
+  return [...(await upcoming(app)), ...(await ideas(app))].filter((p) => (isIdea(p) || p.starts > app.now) && (person.admin || p.host === person.id));
 }
 
 // ---- Schede e messaggi ----
@@ -56,7 +62,7 @@ function answerLines(p, esc) {
 }
 
 export function dcCard(app, p) {
-  const off = p.status !== 'on', f = p.film && filmFacts(p.film);
+  const off = p.status === 'off', f = p.film && filmFacts(p.film);
   const lines = [`🗓 ${dcWhen(app, p)}${off || p.tbd ? '' : ` (<t:${p.starts}:R>)`}`];
   if (f) lines.push(`⏱ ${f.durata}`, `🎬 Regia: ${md(f.regia)}`, `🎭 ${md(f.attori)}`);
   if (p.note) lines.push(`📝 ${md(p.note)}`);
@@ -64,7 +70,7 @@ export function dcCard(app, p) {
     embeds: [{
       title: cut((off ? 'ANNULLATA: ' : '') + p.title, 250), description: lines.join('\n'), color: off ? COLOR_OFF : COLOR,
       ...(app.base ? { url: `${app.base}/?serata=${p.id}` } : {}),
-      ...(p.film?.poster ? { thumbnail: { url: POSTER + p.film.poster } } : {}),
+      ...(art(p) ? { thumbnail: { url: POSTER + art(p) } } : {}),
       fields: off ? [] : answerLines(p, md).map((l) => ({ name: l.label, value: l.who, inline: true })),
       footer: { text: `Organizza ${p.hostname || 'il gruppo'}` },
     }],
@@ -79,7 +85,7 @@ export function dcCard(app, p) {
 }
 
 export function tgCard(app, p) {
-  const off = p.status !== 'on', f = p.film && filmFacts(p.film);
+  const off = p.status === 'off', f = p.film && filmFacts(p.film);
   const lines = [`<b>${off ? 'ANNULLATA: ' : '🎬 '}${html(cut(p.title, 180))}</b>`, `🗓 ${when(app, p)}`];
   if (f) lines.push(`⏱ ${f.durata}`, `🎥 Regia: ${html(f.regia)}`, `🎭 ${html(f.attori)}`);
   if (p.note) lines.push(`📝 ${html(p.note)}`);
@@ -114,7 +120,7 @@ async function sendTg(app, method, body) {
 }
 
 /** Esegue su entrambe le piattaforme: se una non risponde, l'altra va avanti. */
-async function both(app, where, { onDc, onTg }) {
+export async function both(app, where, { onDc, onTg }) {
   const [d, t] = await Promise.allSettled([hasDc(app) ? onDc() : null, hasTg(app) ? onTg() : null]);
   for (const x of [d, t]) if (x.status === 'rejected') await logError(app, where, x.reason);
   const used = [hasDc(app) && d, hasTg(app) && t].filter(Boolean);
@@ -127,7 +133,7 @@ const isPost = (p) => !!p.dc_msg && p.dc_chan === p.dc_msg; // nei forum il prim
 
 function postName(app, p) {
   const l = local(p.starts, app.tz), w = `${dayShort(l.date)}${p.tbd ? ', ora da decidere' : ` ${l.time}`}`;
-  return `${p.status === 'on' ? '' : 'ANNULLATA: '}${cut(p.title, 60)}, ${w}`;
+  return `${p.status === 'off' ? 'ANNULLATA: ' : ''}${cut(p.title, 60)}, ${w}`;
 }
 
 /** Apre un post nel forum, con l'etichetta che corrisponde al tipo di serata. */
@@ -152,22 +158,25 @@ async function editDcCard(app, p) {
 }
 const renamePost = (app, p) => (hasDc(app) && isPost(p) ? dc(app, 'PATCH', `/channels/${p.dc_chan}`, { name: postName(app, p) }).catch((e) => logError(app, 'titolo del post Discord', e)) : null);
 
+export async function sendTgCard(app, p) {
+  const t = tgCard(app, p);
+  if (art(p)) {
+    try {
+      return { withPhoto: 1, id: (await sendTg(app, 'sendPhoto', { photo: POSTER + art(p), caption: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })).message_id };
+    } catch (e) { if (e.code !== 400 || e.migrate) throw e; }
+  }
+  return { withPhoto: 0, id: (await sendTg(app, 'sendMessage', { text: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })).message_id };
+}
+
 export async function announce(app, p) {
-  const c = dcCard(app, p), t = tgCard(app, p), ping = dcPing(app);
+  const c = dcCard(app, p), ping = dcPing(app);
   const res = await both(app, 'annuncio', {
     onDc: async () => {
       const message = { ...c, content: `${ping.text}Nuova serata: **${md(p.title)}**`, allowed_mentions: ping.allow };
       if (app.cfg.dc_forum) return forumPost(app, p, message);
       return { id: (await dc(app, 'POST', `/channels/${app.cfg.dc_channel}/messages`, message)).id, chan: app.cfg.dc_channel };
     },
-    onTg: async () => {
-      if (p.film?.poster) {
-        try {
-          return { withPhoto: 1, id: (await sendTg(app, 'sendPhoto', { photo: POSTER + p.film.poster, caption: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })).message_id };
-        } catch (e) { if (e.code !== 400 || e.migrate) throw e; }
-      }
-      return { withPhoto: 0, id: (await sendTg(app, 'sendMessage', { text: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })).message_id };
-    },
+    onTg: () => sendTgCard(app, p),
   });
   let event = null;
   if (!p.tbd) event = await createEvent(app, p);
@@ -176,7 +185,7 @@ export async function announce(app, p) {
 }
 
 /** L'evento Discord vuole un'ora precisa: con l'ora da decidere nasce solo quando viene fissata. */
-const createEvent = (app, p) => (hasDc(app) ? dc(app, 'POST', `/guilds/${app.cfg.dc_guild}/scheduled-events`, eventBody(app, p)).catch((e) => logError(app, 'evento Discord', e)) : null);
+export const createEvent = (app, p) => (hasDc(app) ? dc(app, 'POST', `/guilds/${app.cfg.dc_guild}/scheduled-events`, eventBody(app, p)).catch((e) => logError(app, 'evento Discord', e)) : null);
 const patchEvent = (app, p, body) => (hasDc(app) && p.dc_event ? dc(app, 'PATCH', `/guilds/${app.cfg.dc_guild}/scheduled-events/${p.dc_event}`, body).catch((e) => logError(app, 'evento Discord', e)) : null);
 
 const iso = (ts) => new Date(ts * 1000).toISOString();
@@ -237,11 +246,12 @@ export async function createParty(app, { filmId, title, kind, date, time, note, 
   const film = filmId ? await getFilm(app, filmId) : null;
   const name = film ? filmName(film) : cut(String(title || '').trim(), 120);
   if (!name) throw new UserError('Scegli un film o scrivi un titolo.');
+  const poster = !film && ['serie tv', 'anime'].includes(kind) ? await showPoster(app, name).catch(() => null) : null;
   const tbd = time === TBD ? 1 : 0;
   const near = tbd ? null : await app.one(`SELECT title, starts FROM parties WHERE status='on' AND tbd=0 AND ABS(starts-?)<10800 LIMIT 1`, starts);
   const soon = starts - app.now < 40 * 60 ? 1 : 0;
-  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,created,changed,r_30,tbd,kind) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
-    film?.id ?? null, name, starts, cut(String(note || '').trim(), 300) || null, person.id, app.now, app.now, soon, tbd, film ? 'film' : KINDS.includes(kind) ? kind : 'altro');
+  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,created,changed,r_30,tbd,kind,poster) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
+    film?.id ?? null, name, starts, cut(String(note || '').trim(), 300) || null, person.id, app.now, app.now, soon, tbd, film ? 'film' : KINDS.includes(kind) ? kind : 'altro', poster);
   if (!row) {
     const old = await app.one(`SELECT id FROM parties WHERE status='on' AND title=? AND starts=?`, name, starts);
     return { party: await loadParty(app, old.id), existed: true };
@@ -253,18 +263,20 @@ export async function createParty(app, { filmId, title, kind, date, time, note, 
 }
 
 function mayEdit(p, person) {
-  if (p.status !== 'on') throw new UserError('Questa serata è stata annullata.');
+  if (p.status === 'off') throw new UserError('Questa serata è stata annullata.');
   if (p.host !== person.id && !person.admin) throw new UserError(`Può farlo solo chi ha creato la serata (${p.hostname || '?'}) o un amministratore.`);
 }
 
 export async function cancelParty(app, id, person) {
   let p = await loadParty(app, id);
   mayEdit(p, person);
-  const done = await app.one(`UPDATE parties SET status='off', changed=?, seq=seq+1 WHERE id=? AND status='on' RETURNING id`, app.now, id);
+  const idea = isIdea(p);
+  const done = await app.one(`UPDATE parties SET status='off', changed=?, seq=seq+1 WHERE id=? AND status<>'off' RETURNING id`, app.now, id);
   if (!done) return p;
   p = { ...p, status: 'off' };
   await refreshCards(app, p);
-  await notify(app, p, 'annullamento', `Serata annullata: **${md(p.title)}**, ${dcWhen(app, p)}.`, `❌ Serata annullata: <b>${html(p.title)}</b>, ${when(app, p)}.`);
+  if (idea) await notify(app, p, 'proposta ritirata', `Proposta ritirata: **${md(p.title)}**.`, `❌ Proposta ritirata: <b>${html(p.title)}</b>.`);
+  else await notify(app, p, 'annullamento', `Serata annullata: **${md(p.title)}**, ${dcWhen(app, p)}.`, `❌ Serata annullata: <b>${html(p.title)}</b>, ${when(app, p)}.`);
   await renamePost(app, p);
   await patchEvent(app, p, { status: p.started ? 3 : 4 });
   return p;
@@ -274,16 +286,20 @@ export async function cancelParty(app, id, person) {
 export async function moveParty(app, id, { date, time }, person) {
   const old = await loadParty(app, id);
   mayEdit(old, person);
-  if (old.starts <= app.now) throw new UserError('Questa serata è già iniziata.');
-  const was = local(old.starts, app.tz);
-  date ||= was.date; time ||= old.tbd ? TBD : was.time;
+  const idea = isIdea(old);
+  if (!idea && old.starts <= app.now) throw new UserError('Questa serata è già iniziata.');
+  if (idea && !date) throw new UserError('Questa proposta non ha ancora un giorno: indica anche quello.');
+  const was = idea ? {} : local(old.starts, app.tz);
+  date ||= was.date; time ||= idea || old.tbd ? TBD : was.time;
   const starts = startTime(app, date, time), tbd = time === TBD ? 1 : 0;
-  if (starts === old.starts && tbd === old.tbd) throw new UserError(old.tbd ? "Non è cambiato nulla: indica l'ora o un altro giorno." : 'La serata è già fissata in quel momento.');
-  const r = await app.run(`UPDATE OR IGNORE parties SET starts=?, tbd=?, changed=?, seq=seq+1, r_am=0, r_30=? WHERE id=?`, starts, tbd, app.now, starts - app.now < 40 * 60 ? 1 : 0, id);
+  if (!idea && starts === old.starts && tbd === old.tbd) throw new UserError(old.tbd ? "Non è cambiato nulla: indica l'ora o un altro giorno." : 'La serata è già fissata in quel momento.');
+  const r = await app.run(`UPDATE OR IGNORE parties SET status='on', starts=?, tbd=?, changed=?, seq=seq+1, r_am=0, r_30=? WHERE id=?`, starts, tbd, app.now, starts - app.now < 40 * 60 ? 1 : 0, id);
   if (!r.meta.changes) throw new UserError('Esiste già una serata uguale in quel momento.');
   const p = await loadParty(app, id);
   await refreshCards(app, p);
-  if (old.tbd && !tbd && date === was.date) {
+  if (idea) {
+    await notify(app, p, 'data decisa', `Data decisa: **${md(p.title)}** è ${dcWhen(app, p)}.`, `🗓 Data decisa: <b>${html(p.title)}</b> è ${when(app, p)}.`, true);
+  } else if (old.tbd && !tbd && date === was.date) {
     await notify(app, p, 'ora decisa', `Ora decisa: **${md(p.title)}** è ${dcWhen(app, p)}.`, `🕘 Ora decisa: <b>${html(p.title)}</b> è ${when(app, p)}.`, true);
   } else {
     const ask = 'Se non puoi più, cambia la tua risposta.';
@@ -300,8 +316,8 @@ export async function moveParty(app, id, { date, time }, person) {
 export async function answer(app, id, person, value) {
   if (!ANSWERS[value]) throw new UserError('Risposta non valida.');
   const p = await loadParty(app, id);
-  if (p.status !== 'on') throw new UserError('Questa serata è stata annullata.');
-  if (p.starts + duration(p) < app.now) throw new UserError('Questa serata è già finita.');
+  if (p.status === 'off') throw new UserError('Questa serata è stata annullata.');
+  if (!isIdea(p) && p.starts + duration(p) < app.now) throw new UserError('Questa serata è già finita.');
   await app.run(`INSERT INTO rsvps VALUES(?,?,?) ON CONFLICT(party_id,person_id) DO UPDATE SET answer=excluded.answer`, id, person.id, value);
   return loadParty(app, id);
 }

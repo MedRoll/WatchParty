@@ -62,7 +62,15 @@ Se sapete il giorno ma non l'ora, scegliete "Ora da decidere". La serata compare
 
 ## Forum delle proposte su Discord
 
-In `/setup`, come canale degli annunci puoi scegliere un forum. Ogni serata creata da sito, Discord o Telegram apre da sola un post con locandina, dettagli e pulsanti. L'etichetta è quella con lo stesso nome del tipo di serata: film, serie tv, anime, manga, altro. Promemoria, spostamenti e annullamenti arrivano dentro il post, e il titolo si aggiorna. Il bot non legge i post scritti a mano.
+In `/setup`, come canale degli annunci puoi scegliere un forum. Ogni serata creata da sito, Discord o Telegram apre da sola un post con locandina, dettagli e pulsanti. L'etichetta è quella con lo stesso nome del tipo di serata: film, serie tv, anime, manga, altro. Promemoria, spostamenti e annullamenti arrivano dentro il post, e il titolo si aggiorna.
+
+Funziona anche al contrario. Ogni 5 minuti il bot guarda i post scritti a mano nel forum e porta sul sito quelli con etichetta **film**, **serie tv** o **anime** (non manga, altro o senza etichetta):
+
+- Legge giorno e ora dal titolo e dal testo del primo messaggio: "lunedì 28 dicembre", "29/12 alle 21:30", "domani ore 21". Se poi l'autore li corregge nel post, la serata si aggiorna.
+- Senza data, la proposta finisce in "Proposte senza data". Chi l'ha scritta, o un amministratore, la fissa dal sito o con `/sposta`.
+- Nei post nuovi il bot risponde con una scheda e i pulsanti. I post già presenti all'attivazione entrano nel sito senza messaggi.
+- Al bot servono i permessi "Leggere la cronologia dei messaggi" e "Message Content Intent". Il secondo prova ad attivarlo da solo `/setup`, che avvisa se non ci riesce.
+
 
 ## Avvisi
 

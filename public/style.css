@@ -176,3 +176,7 @@ footer{padding-block:20px;font-size:14px}
   #toast{bottom:74px}
   dialog{padding:20px 16px}dialog h2{font-size:36px}
 }
+
+.ideas{margin-top:36px}
+.ideas>h2{padding-bottom:12px;border-bottom:4px solid var(--text);font-size:34px;line-height:1;font-weight:900;font-stretch:66%}
+@media(max-width:700px){.ideas{padding-inline:16px;margin-top:26px}.ideas>h2{font-size:28px;border-width:3px}.ideas .ans{font-size:15px;text-decoration:underline;text-underline-offset:4px}}

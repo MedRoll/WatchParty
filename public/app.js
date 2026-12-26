@@ -39,12 +39,16 @@ const plus = (s, n) => new Date(D(s).getTime() + n * 864e5).toISOString().slice(
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 const dayText = (d) => (d === S.today ? 'Oggi, ' : d === plus(S.today, 1) ? 'Domani, ' : '') + fmt(d, { weekday: 'long', day: 'numeric', month: 'long' });
 const whenLine = (p) => {
+  if (p.idea) return 'Proposta, data da decidere';
   const d = p.date === S.today && p.time >= '18:00' ? 'Stasera, ' + fmt(p.date, { weekday: 'long', day: 'numeric', month: 'long' }) : dayText(p.date);
   return `${cap(d)}, ${p.tbd ? 'ora da decidere' : 'ore ' + p.time}`;
 };
 const nameOf = (p) => p.film?.title || p.title;
 const active = () => S.parties.filter((p) => !p.off);
 const coming = () => active().filter((p) => p.ends > S.now);
+const all = () => [...S.parties, ...S.ideas];
+const KIND = { 'serie tv': 'Serie TV', anime: 'Anime', manga: 'Manga' };
+const artOf = (p) => ({ poster: p.film?.poster || p.poster });
 const ANS = { yes: 'Mi interessa', maybe: 'Forse', no: 'No' };
 let sel = null; // serata in primo piano
 
@@ -55,12 +59,12 @@ function draw() {
   b.hidden = !!S.me;
   if (!S.me) b.textContent = 'Stai guardando il programma. Per rispondere, creare serate e scegliere film scrivi /calendario al bot su Discord o Telegram: ti dà il tuo link personale.';
   $('new').hidden = !S.me;
-  if (!active().some((p) => p.id === sel)) sel = coming()[0]?.id ?? null;
+  if (!all().some((p) => p.id === sel && !p.off)) sel = coming()[0]?.id ?? S.ideas[0]?.id ?? null;
   drawHero(); drawRows(); drawMonth();
 }
 function select(id, scroll = true) {
-  sel = id; const p = S.parties.find((x) => x.id === id);
-  if (p) month = p.date.slice(0, 7);
+  sel = id; const p = all().find((x) => x.id === id);
+  if (p?.date) month = p.date.slice(0, 7);
   draw();
   if (scroll && $('hero').getBoundingClientRect().top < 0) $('hero').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
 }
@@ -70,14 +74,14 @@ function sizeClass(t) {
   return t.length > 34 || word > 14 ? 'xs' : t.length > 20 || word > 11 ? 'sm' : t.length > 11 || word > 9 ? 'md' : '';
 }
 function drawHero() {
-  const box = $('hero'), p = S.parties.find((x) => x.id === sel);
+  const box = $('hero'), p = all().find((x) => x.id === sel);
   if (!p) {
     return box.replaceChildren(el('div', { class: 'info' }, el('h1', { class: 'sm' }, 'Nessuna serata in programma'),
       el('p', { class: 'facts' }, S.me ? 'Scegli un film e avvisa il gruppo: bastano pochi secondi.' : 'Appena qualcuno ne crea una, la trovi qui.'),
       S.me && el('button', { class: 'btn inv', onclick: () => openNew() }, 'Organizza una serata')));
   }
-  const f = p.film, over = p.ends < S.now, t = nameOf(p), cast = [f?.actor1, f?.actor2].filter(Boolean).join(' e ');
-  const kind = { 'serie tv': 'Serie TV', anime: 'Anime', manga: 'Manga' }[p.kind];
+  const f = p.film, over = !p.idea && p.ends < S.now, t = nameOf(p), cast = [f?.actor1, f?.actor2].filter(Boolean).join(' e ');
+  const kind = KIND[p.kind];
   const y = p.count.yes, m = p.count.maybe;
   const line = [y > 0 && (p.names ? `Interessa a ${p.names.yes.join(', ')}` : `${y} ${y === 1 ? 'persona interessata' : 'persone interessate'}`), m > 0 && (p.names ? `Forse: ${p.names.maybe.join(', ')}` : `${m} forse`)].filter(Boolean).join('. ');
   box.replaceChildren(el('div', { class: 'info' },
@@ -87,26 +91,29 @@ function drawHero() {
     S.me && !over && el('div', { class: 'rsvp', role: 'group', 'aria-label': 'La tua risposta' }, Object.entries(ANS).map(([k, x]) =>
       el('button', { 'aria-pressed': String(p.mine === k), onclick: () => act(() => api('rsvp', { party: p.id, answer: k })) }, x))),
     el('p', { class: 'who' }, over ? 'Serata conclusa. ' : '', line || (over ? '' : 'Ancora nessuna risposta')),
-    p.host && el('p', { class: 'by' }, `Organizza ${p.host}`),
-    p.edit && el('p', { class: 'own' }, el('button', { class: 'link', onclick: () => openMove(p) }, p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta'), el('button', { class: 'link', onclick: () => openCancel(p) }, 'Annulla'))),
-  poster(f, 'w500'));
+    p.host && el('p', { class: 'by' }, `${p.idea ? 'Proposta da' : 'Organizza'} ${p.host}`),
+    p.edit && el('p', { class: 'own' }, el('button', { class: 'link', onclick: () => openMove(p) }, p.idea ? 'Fissa la data' : p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta'), el('button', { class: 'link', onclick: () => openCancel(p) }, p.idea ? 'Ritira la proposta' : 'Annulla'))),
+  poster(artOf(p), 'w500'));
 }
 function drawRows() {
-  const list = coming().filter((p) => p.id !== sel);
-  $('rows').replaceChildren(...list.map((p) => {
-    const f = p.film, far = p.date.slice(0, 7) !== S.today.slice(0, 7), n = p.count.yes;
-    const facts = f ? [[f.runtime && f.runtime + ' minuti', f.year].filter(Boolean).join(', '), f.director, f.actor1 && `Con ${[f.actor1, f.actor2].filter(Boolean).join(' e ')}`].filter(Boolean).join('. ') : p.note || '';
-    return el('article', { class: 'row' },
-      el('p', { class: 'd' }, el('b', {}, String(+p.date.slice(8))), el('span', {}, fmt(p.date, { weekday: 'short' }) + (far ? ' ' + fmt(p.date, { month: 'short' }) : ''))),
-      poster(f, 'w185') || el('span', { class: 'nop', 'aria-hidden': 'true' }, nameOf(p)[0]),
-      el('div', { class: 'x' }, el('h2', {}, el('button', { onclick: () => select(p.id) }, nameOf(p))), el('p', {}, facts), el('p', { class: 'n' }, n ? `Interessa a ${n}` : 'Nessuna risposta')),
-      el('div', { class: 'y' }, el('p', { class: 't' + (p.tbd ? ' tbd' : '') }, p.tbd ? 'Ora da decidere' : p.time),
-        S.me && el('button', { class: 'ans' + (p.mine === 'yes' ? ' si' : ''), 'aria-label': `${nameOf(p)}: ${p.mine ? 'hai risposto ' + ANS[p.mine] + ', cambia' : 'rispondi'}`, onclick: () => { select(p.id); $('hero').querySelector('.rsvp button')?.focus({ preventScroll: true }); } }, p.mine ? ANS[p.mine] : 'Rispondi')));
-  }));
+  $('rows').replaceChildren(...coming().filter((p) => p.id !== sel).map(row));
+  const props = S.ideas.filter((p) => p.id !== sel);
+  $('ideas').hidden = !props.length;
+  $('ideas').lastElementChild.replaceChildren(...props.map(row));
   const off = S.parties.filter((p) => p.off), o = $('off');
   o.hidden = !off.length;
   o.firstElementChild.textContent = off.length === 1 ? '1 serata annullata' : `${off.length} serate annullate`;
   o.lastElementChild.replaceChildren(...off.map((p) => el('p', {}, `${p.title}, ${dayText(p.date)}`)));
+}
+function row(p) {
+  const f = p.film, far = !p.idea && p.date.slice(0, 7) !== S.today.slice(0, 7), n = p.count.yes;
+  const facts = f ? [[f.runtime && f.runtime + ' minuti', f.year].filter(Boolean).join(', '), f.director, f.actor1 && `Con ${[f.actor1, f.actor2].filter(Boolean).join(' e ')}`].filter(Boolean).join('. ') : [KIND[p.kind], p.note].filter(Boolean).join('. ');
+  return el('article', { class: 'row' },
+    !p.idea && el('p', { class: 'd' }, el('b', {}, String(+p.date.slice(8))), el('span', {}, fmt(p.date, { weekday: 'short' }) + (far ? ' ' + fmt(p.date, { month: 'short' }) : ''))),
+    poster(artOf(p), 'w185') || el('span', { class: 'nop', 'aria-hidden': 'true' }, nameOf(p)[0]),
+    el('div', { class: 'x' }, el('h2', {}, el('button', { onclick: () => select(p.id) }, nameOf(p))), el('p', {}, facts), el('p', { class: 'n' }, (n ? `Interessa a ${n}` : 'Nessuna risposta') + (p.idea && p.host ? `, proposta da ${p.host}` : ''))),
+    el('div', { class: 'y' }, !p.idea && el('p', { class: 't' + (p.tbd ? ' tbd' : '') }, p.tbd ? 'Ora da decidere' : p.time),
+      S.me && el('button', { class: 'ans' + (p.mine === 'yes' ? ' si' : ''), 'aria-label': `${nameOf(p)}: ${p.mine ? 'hai risposto ' + ANS[p.mine] + ', cambia' : 'rispondi'}`, onclick: () => { select(p.id); $('hero').querySelector('.rsvp button')?.focus({ preventScroll: true }); } }, p.mine ? ANS[p.mine] : 'Rispondi')));
 }
 function drawMonth() {
   const first = month + '-01';
@@ -196,11 +203,12 @@ submit($('fnew'), async () => {
   location.hash = 'calendario'; select(S.created);
   toast(S.existed ? 'Questa serata era già in programma.' : !S.sent ? 'Serata creata, ma l\'annuncio non è partito.' : 'Serata creata: ho avvisato il gruppo.' + (S.near ? ` Quasi alla stessa ora c'è anche ${S.near}.` : ''));
 });
-function openMove(p) { target = p; err($('dmove')); $('mdate').min = S.today; $('mdate').value = p.date; $('mtime').value = p.time || '21:30'; $('mtbd').checked = false; $('mtbd').onchange(); $('dmovet').textContent = p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta la serata'; $('dmove').showModal(); }
+function openMove(p) { target = p; err($('dmove')); $('mdate').min = S.today; $('mdate').value = p.date || S.today; $('mtime').value = p.time || '21:30'; $('mtbd').checked = false; $('mtbd').onchange(); $('dmovet').textContent = p.idea ? 'Fissa la data' : p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta la serata'; $('dmove').showModal(); }
 for (const k of ['f', 'm']) $(k + 'tbd').onchange = () => { $(k + 'time').disabled = $(k + 'tbd').checked; };
 submit($('fmove'), async () => { S = await api('move', { party: target.id, date: $('mdate').value, time: $('mtime').value, tbd: $('mtbd').checked }); select(target.id); toast('Fatto: ho avvisato il gruppo.'); });
-function openCancel(p) { target = p; err($('dcancel')); $('cwhat').textContent = `${p.title}, ${fmt(p.date, { weekday: 'long', day: 'numeric', month: 'long' })}${p.tbd ? '' : ' alle ' + p.time}. Il gruppo riceverà un avviso.`; $('dcancel').showModal(); }
-submit($('fcancel'), async () => { S = await api('cancel', { party: target.id }); draw(); toast('Serata annullata: ho avvisato il gruppo.'); });
+function openCancel(p) { target = p; err($('dcancel')); $('dcancelt').textContent = p.idea ? 'Ritirare la proposta?' : 'Annullare la serata?'; $('dcancel').querySelector('.main').textContent = p.idea ? 'Ritira la proposta' : 'Annulla la serata';
+  $('cwhat').textContent = p.idea ? `${p.title}. Il gruppo riceverà un avviso.` : `${p.title}, ${fmt(p.date, { weekday: 'long', day: 'numeric', month: 'long' })}${p.tbd ? '' : ' alle ' + p.time}. Il gruppo riceverà un avviso.`; $('dcancel').showModal(); }
+submit($('fcancel'), async () => { S = await api('cancel', { party: target.id }); draw(); toast(target.idea ? 'Proposta ritirata: ho avvisato il gruppo.' : 'Serata annullata: ho avvisato il gruppo.'); });
 
 const feed = location.host + '/calendario.ics';
 $('sub').onclick = () => $('dsub').showModal();
@@ -313,7 +321,7 @@ function route() {
 async function start() {
   try { S = await api('state'); } catch (e) { $('banner').hidden = false; $('banner').textContent = e.message; return; }
   const id = +new URLSearchParams(location.search).get('serata');
-  const p = S.parties.find((x) => x.id === id) || S.parties.find((x) => !x.off && x.ends > S.now);
+  const p = all().find((x) => x.id === id) || S.parties.find((x) => !x.off && x.ends > S.now);
   sel ??= p?.id ?? null; month ||= (p?.date || S.today).slice(0, 7);
   draw(); route(); drawTop();
 }

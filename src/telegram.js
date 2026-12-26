@@ -3,7 +3,7 @@ import { TBD, dayShort, local, parseWhen, validDate } from './time.js';
 import { personFor, logError, setCfg } from './db.js';
 import { catalog, filmFacts, filmName, getFilm, resolveFilm, setWish } from './films.js';
 import { cleanNick } from './letterboxd.js';
-import { adoptTgCard, answer, cancelParty, createParty, dayChoices, editable, loadParty, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
+import { adoptTgCard, answer, cancelParty, createParty, dayChoices, editable, isIdea, loadParty, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
 import { createdText, linkNickname } from './discord.js';
 import { tg } from './net.js';
 
@@ -138,7 +138,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
         if (w.rest) throw new UserError('Non capisco la nuova data. Scrivi per esempio: /sposta domani 21:15, oppure solo /sposta 21:15');
         to = compact(w.date, w.time).replace(/-/g, '=');
       }
-      return reply(cmd === 'annulla' ? 'Quale serata annullo?' : 'Quale serata sposto?', list.slice(0, 10).map((p) => [btn(`${p.title}, ${dayShort(local(p.starts, app.tz).date)}`, cmd === 'annulla' ? `x:${p.id}:${uid}` : `m:${p.id}:${to}:${uid}`)]));
+      return reply(cmd === 'annulla' ? 'Quale serata annullo?' : 'Quale serata sposto?', list.slice(0, 10).map((p) => [btn(`${p.title}, ${isIdea(p) ? 'senza data' : dayShort(local(p.starts, app.tz).date)}`, cmd === 'annulla' ? `x:${p.id}:${uid}` : `m:${p.id}:${to}:${uid}`)]));
     }
     default: if (priv) return reply('Non conosco questo comando. Prova /serata, /serate, /film, /scegli o /calendario');
   }
@@ -226,7 +226,7 @@ async function onButton(app, cb) {
       own(a[3]); await toast();
       const id = +a[0], date = expandDate(a[1]), time = expandTime(a[2]), p = await loadParty(app, id);
       const title = `<b>${html(p.title)}</b>, ${when(app, p)}`;
-      if (a[1] !== '=' && !validDate(date)) return await show(`${title}\nIn che giorno?`, [[btn('Stesso giorno', `m:${id}:=:-:${a[3]}`)], ...dayKb(app, (d) => `m:${id}:${compact(d)}:${a[3]}`)]);
+      if (a[1] !== '=' && !validDate(date)) return await show(`${title}\nIn che giorno?`, [...(isIdea(p) ? [] : [[btn('Stesso giorno', `m:${id}:=:-:${a[3]}`)]]), ...dayKb(app, (d) => `m:${id}:${compact(d)}:${a[3]}`)]);
       if (a[2] !== '=' && !time) return await show(`${title}\nA che ora? Per un orario diverso: <code>/sposta 21:15</code>`, [...(a[1] === '=' || p.tbd ? [] : [[btn('Stessa ora', `m:${id}:${a[1]}:=:${a[3]}`)]]), ...timeKb((t) => `m:${id}:${a[1]}:${compact(null, t).split(':')[1]}:${a[3]}`)]);
       const n = await moveParty(app, id, { date, time }, person);
       return await show(`Fatto: <b>${html(n.title)}</b> ora è ${when(app, n)}. Ho avvisato il gruppo.`);

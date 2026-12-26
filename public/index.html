@@ -29,6 +29,7 @@
   <div class="prog">
     <section class="hero" id="hero" aria-live="polite"></section>
     <section id="rows" aria-label="Prossime serate"></section>
+    <section id="ideas" class="ideas" hidden><h2>Proposte senza data</h2><div></div></section>
     <details class="off" id="off" hidden><summary></summary><div></div></details>
   </div>
   <aside class="panel" id="mese">
@@ -72,7 +73,7 @@
   <div id="picked" class="picked" hidden></div>
   <div id="ltitle" hidden>
     <label>Titolo della serata<input id="ftitle" maxlength="120" placeholder="Per esempio: Attack on Titan, episodi 1-4"></label>
-    <label>Tipo<select id="fkind"><option value="film">Film da decidere</option><option value="serie tv">Serie TV</option><option value="anime">Anime</option><option value="manga">Manga</option><option value="altro">Altro</option></select></label>
+    <label>Tipo<select id="fkind"><option value="film">Film da decidere</option><option value="serie tv">Serie TV</option><option value="anime">Anime</option><option value="altro">Altro</option></select></label>
     <button type="button" class="link" id="unfree">Scegli un film</button>
   </div>
   <div class="two"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>

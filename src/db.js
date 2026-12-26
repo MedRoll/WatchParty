@@ -9,10 +9,12 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS wishes(film_id INTEGER, person_id INTEGER, PRIMARY KEY(film_id,person_id)) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS wishes_person ON wishes(person_id)`,
   `CREATE TABLE IF NOT EXISTS seen(person_id INTEGER, film_id INTEGER, day TEXT, PRIMARY KEY(person_id,film_id,day)) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS parties(id INTEGER PRIMARY KEY, film_id INTEGER, title TEXT NOT NULL, starts INTEGER NOT NULL, note TEXT, host INTEGER, status TEXT DEFAULT 'on', created INTEGER, changed INTEGER, seq INTEGER DEFAULT 0, r_am INTEGER DEFAULT 0, r_30 INTEGER DEFAULT 0, started INTEGER DEFAULT 0, ended INTEGER DEFAULT 0, dc_msg TEXT, dc_event TEXT, tg_msg INTEGER, tg_photo INTEGER DEFAULT 0, tbd INTEGER DEFAULT 0, dc_chan TEXT, kind TEXT)`,
+  `CREATE TABLE IF NOT EXISTS parties(id INTEGER PRIMARY KEY, film_id INTEGER, title TEXT NOT NULL, starts INTEGER NOT NULL, note TEXT, host INTEGER, status TEXT DEFAULT 'on', created INTEGER, changed INTEGER, seq INTEGER DEFAULT 0, r_am INTEGER DEFAULT 0, r_30 INTEGER DEFAULT 0, started INTEGER DEFAULT 0, ended INTEGER DEFAULT 0, dc_msg TEXT, dc_event TEXT, tg_msg INTEGER, tg_photo INTEGER DEFAULT 0, tbd INTEGER DEFAULT 0, dc_chan TEXT, kind TEXT, poster TEXT)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS parties_unique ON parties(title,starts) WHERE status='on'`,
   `CREATE INDEX IF NOT EXISTS parties_starts ON parties(starts)`,
   `CREATE TABLE IF NOT EXISTS rsvps(party_id INTEGER, person_id INTEGER, answer TEXT, PRIMARY KEY(party_id,person_id)) WITHOUT ROWID`,
+  // Post scritti a mano nel forum Discord, già visti dal bot
+  `CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY, party_id INTEGER, checked INTEGER DEFAULT 0, said TEXT)`,
   `CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY, person_id INTEGER, title TEXT, year INTEGER, failed INTEGER DEFAULT 0, UNIQUE(person_id,title,year))`,
 ];
 
@@ -20,12 +22,12 @@ let schemaOk = false;
 export async function ensureSchema(env) {
   if (schemaOk) return;
   const row = await env.DB.prepare(`SELECT v FROM kv WHERE k='schema'`).first().catch(() => null);
-  if (row?.v !== '3') {
+  if (row?.v !== '4') {
     // Dalle versioni precedenti: si aggiungono solo le colonne nuove, i dati restano.
-    if (row) for (const col of ['tbd INTEGER DEFAULT 0', 'dc_chan TEXT', 'kind TEXT']) {
+    if (row) for (const col of ['tbd INTEGER DEFAULT 0', 'dc_chan TEXT', 'kind TEXT', 'poster TEXT']) {
       await env.DB.prepare(`ALTER TABLE parties ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
     }
-    await env.DB.batch([...SCHEMA, `INSERT INTO kv VALUES('schema','3') ON CONFLICT(k) DO UPDATE SET v='3'`].map((s) => env.DB.prepare(s)));
+    await env.DB.batch([...SCHEMA, `INSERT INTO kv VALUES('schema','4') ON CONFLICT(k) DO UPDATE SET v='4'`].map((s) => env.DB.prepare(s)));
   }
   schemaOk = true;
 }

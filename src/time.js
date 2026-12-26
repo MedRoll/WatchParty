@@ -107,3 +107,38 @@ export function parseWhen(text, now, tz) {
   if (dow && time && toUnix(date, time, tz) <= now) date = addDays(date, 7);
   return { rest: src, date, time };
 }
+
+const FULL = MONTHS.join('|');
+/**
+ * Cerca giorno e ora in un testo libero, come il messaggio di una proposta.
+ * Prudente: un giorno della settimana da solo ("sabato") vale solo se c'è anche l'ora.
+ * @returns {{date:string|null,time:string|null}}
+ */
+export function findWhen(text, now, tz) {
+  const s = strip1(text), today = local(now, tz).date, year = +today.slice(0, 4);
+  let time = null, m = s.match(/\b(?:alle|dalle|ore|h)\s*(?:ore\s*)?(\d{1,2})(?:[:.](\d{2}))?\b/) || s.match(/\b(\d{1,2}):(\d{2})\b/);
+  if (m) { const t = `${m[1].padStart(2, '0')}:${m[2] || '00'}`; if (validTime(t)) time = t; }
+  const make = (d, mon, y) => {
+    const at = (yy) => `${yy}-${String(mon).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    if (y) return validDate(at(y)) ? at(y) : null;
+    if (!validDate(at(year))) return null;
+    // una data molto indietro è dell'anno prossimo; una da poco passata non è un appuntamento ("uscito il 3 dicembre")
+    if (at(year) >= today) return at(year);
+    return at(year) < addDays(today, -150) ? at(year + 1) : null;
+  };
+  let date = null;
+  if ((m = s.match(new RegExp(`\\b(\\d{1,2})\\s+(${FULL}|gen|feb|apr|giu|lug|ago|ott|nov|dic)\\b(?:\\s+(\\d{4}))?`)))) date = make(+m[1], MONTHS.findIndex((x) => x.startsWith(m[2].slice(0, 3))) + 1, +m[3] || 0);
+  // "9/10" e "4/5" di solito sono voti: valgono come data solo con un'ora o un giorno della settimana accanto
+  const sure = time || new RegExp(`\\b(${DAYS.join('|')})\\b`).test(s);
+  if (!date && (m = s.match(/(?:^|[\s(,])(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?(?=$|[\s),.;!])/)) && (sure || m[3] || ![5, 10].includes(+m[2]))) date = make(+m[1], +m[2], +m[3] || 0);
+  const dow = `(${DAYS.join('|')})`;
+  if (!date && (m = s.match(new RegExp(`\\b${dow}\\s+(\\d{1,2})\\b(?![:.]\\d)`)))) {
+    for (let i = 0; i < 62 && !date; i++) { const d = addDays(today, i); if (+d.slice(8) === +m[2] && new Date(d + 'T12:00:00Z').getUTCDay() === DAYS.indexOf(m[1])) date = d; }
+  }
+  if (!date && (m = s.match(/\b(dopodomani|domani|stasera|oggi)\b/))) date = addDays(today, { oggi: 0, stasera: 0, domani: 1, dopodomani: 2 }[m[1]]);
+  if (!date && time && (m = s.match(new RegExp(`\\b${dow}\\b`)))) {
+    date = addDays(today, (DAYS.indexOf(m[1]) - new Date(today + 'T12:00:00Z').getUTCDay() + 7) % 7);
+    if (toUnix(date, time, tz) <= now) date = addDays(date, 7);
+  }
+  return { date, time };
+}
