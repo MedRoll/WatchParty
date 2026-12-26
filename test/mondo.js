@@ -31,6 +31,7 @@ export async function makeWorld({ vars = {} } = {}) {
     calls.push(call);
     if (down.has(host)) return J({ message: 'giù' }, 503);
     if (host === 'api.themoviedb.org') {
+      if (world.stumble > 0) { world.stumble--; return J({}, 502); }
       const lang = u.searchParams.get('language');
       if (u.pathname.endsWith('/configuration')) return J({ images: {} });
       if (u.pathname.endsWith('/search/movie')) {
@@ -96,7 +97,7 @@ export async function makeWorld({ vars = {} } = {}) {
   const base = 'https://wp.test', db = await mf.getD1Database('DB');
   const wait = () => new Promise((r) => setTimeout(r, 250));
   const world = {
-    mf, db, calls, down, diary: 0, threads: [], files: {}, flags: 0, reactions: {},
+    mf, db, calls, down, diary: 0, threads: [], files: {}, stumble: 0, flags: 0, reactions: {},
     /** Un post scritto a mano nel forum, `ago` secondi fa. */
     addPost(name, content, tag, { ago = 60, user = 50, nth = 0 } = {}) {
       const id = String((BigInt(Date.now() - ago * 1000) - 1420070400000n) << 22n | BigInt(nth)), t = { id, name, parent_id: '82000', owner_id: String(user), flags: 0, applied_tags: tag ? [tag] : [], msg: { id, content, author: { id: String(user), username: 'autore' + user, global_name: 'Autore ' + user } } };

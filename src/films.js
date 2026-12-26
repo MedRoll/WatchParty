@@ -8,8 +8,10 @@ async function tmdb(app, path, params = {}, timeout = 8000) {
   const headers = { accept: 'application/json' };
   if (/^[0-9a-f]{32}$/i.test(key)) u.searchParams.set('api_key', key); else headers.authorization = `Bearer ${key}`;
   for (const [k, v] of Object.entries({ language: 'it-IT', ...params })) if (v != null) u.searchParams.set(k, v);
-  let r;
-  try { r = await fetch(u, { headers, signal: AbortSignal.timeout(timeout) }); } catch { throw new UserError("L'archivio dei film non risponde. Riprova tra poco."); }
+  const ask = () => fetch(u, { headers, signal: AbortSignal.timeout(timeout) }).catch((e) => ({ status: e.name === 'TimeoutError' ? 408 : 503 }));
+  let r = await ask();
+  // TMDB ogni tanto sbaglia la prima risposta: si riprova una volta. Dopo un'attesa andata a vuoto no, durerebbe troppo.
+  if (r.status >= 500 || r.status === 429) { await new Promise((ok) => setTimeout(ok, 300)); r = await ask(); }
   if (r.status === 404) return null;
   if (r.status === 401) throw new UserError('Il token di TMDB non è valido.');
   if (!r.ok) throw new UserError("L'archivio dei film non risponde. Riprova tra poco.");

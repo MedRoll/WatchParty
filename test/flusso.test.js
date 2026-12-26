@@ -570,3 +570,8 @@ test('i titoli si chiedono in italiano: elenchi, ricerca e schede', w2do('80000'
   assert.equal((await w2.api('wish', t, { film: 679, on: true })).film.title, 'Aliens - Scontro finale');
   assert.ok(w2.calls.filter((c) => c.host === 'api.themoviedb.org' && !c.path.endsWith('/configuration')).every((c) => c.lang), 'la lingua è sempre indicata');
 }));
+
+test('se TMDB inciampa una volta si riprova da soli', w2do('80000', async (w2) => {
+  w2.stumble = 1; assert.equal((await w2.api('films?tab=popolari&q=fargo&tipo=serie')).films?.length, 1);
+  w2.stumble = 2; assert.match((await w2.api('films?tab=popolari&q=fargo&tipo=serie')).error, /non risponde/);
+}));
