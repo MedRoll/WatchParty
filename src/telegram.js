@@ -115,7 +115,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
       if (/^entra\d{6}$/.test(arg)) return reply(`Vuoi collegare a te il dispositivo che mostra il codice <b>${arg.slice(5)}</b>?\n\nConferma solo se l'hai chiesto tu: da quel dispositivo si potrà rispondere e creare serate a tuo nome.`, [[btn('Sì, sono io', `e:${arg.slice(5)}:${uid}`)]]);
       if (arg === 'film') return onCommand(app, { cmd: 'scegli', arg: '', person, reply, priv, uid });
       if (arg === 'io') return onCommand(app, { cmd: 'calendario', arg: '', person, reply, priv, uid });
-      return reply(`Ciao ${html(person.name)}! Da qui organizzi le serate film del gruppo.\n\n1. Collega Letterboxd: /letterboxd nickname\n2. Scegli i film che vuoi vedere: /scegli\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
+      return reply(`Ciao ${html(person.name)}! Questo è <b>Arkanight WatchParty</b>: da qui organizzi le serate del gruppo.\n\n1. Collega Letterboxd: /letterboxd nickname\n2. Scegli i film che vuoi vedere: /scegli\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
     case 'serata': {
       if (!arg) return reply('Scrivi il film, e se vuoi anche giorno e ora:\n<code>/serata Alien domani 21:30</code>', personalLink(app, person, priv, 'io'));
       const w = parseWhen(arg, app.now, app.tz);

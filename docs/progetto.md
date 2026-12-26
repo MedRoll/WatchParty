@@ -1,4 +1,4 @@
-# Watch Party: progetto e piano
+# Arkanight WatchParty: progetto e piano
 
 **Scopo.** Un gruppo di amici su Discord e Telegram sa sempre quali serate film ci sono, riceve gli avvisi sul telefono e sceglie insieme cosa guardare.
 
@@ -20,6 +20,7 @@
 - Ogni dispositivo si collega da solo al sito con una conferma sul bot (codice di 6 cifre, 15 minuti); da ospiti si vedono anche i film popolari.
 - Gli orari sono sempre indicati come indicativi.
 - Non richiesti per ora: scelta della stanza, piattaforme di streaming, scelta casuale del film.
+- Nome mostrato ovunque: Arkanight WatchParty.
 - Grafica "Manifesto": tema Notte di base, Giallo a scelta con un pulsante.
 - Escluso: lettura automatica delle pagine watchlist (vietata dai termini di Letterboxd). L'archivio esportato ufficialmente è una scorciatoia facoltativa.
 

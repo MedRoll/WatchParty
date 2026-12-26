@@ -109,11 +109,10 @@ function fold(line) {
 
 export async function calendarFeed(app) {
   const list = await between(app, app.now - 62 * 86400, app.now + 366 * 86400);
-  const host = app.base ? new URL(app.base).host : 'watch-party';
-  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Watch Party//IT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Watch Party', `X-WR-TIMEZONE:${app.tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Arkanight WatchParty//IT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Arkanight WatchParty', `X-WR-TIMEZONE:${app.tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
   for (const p of list) {
     const f = p.film && filmFacts(p.film), day = local(p.starts, app.tz).date;
-    L.push('BEGIN:VEVENT', `UID:serata-${p.id}@${host}`, `DTSTAMP:${icsTime(p.changed)}`, `LAST-MODIFIED:${icsTime(p.changed)}`, `SEQUENCE:${p.seq}`,
+    L.push('BEGIN:VEVENT', `UID:serata-${p.id}@arkanight-watchparty`, `DTSTAMP:${icsTime(p.changed)}`, `LAST-MODIFIED:${icsTime(p.changed)}`, `SEQUENCE:${p.seq}`,
       ...(p.tbd ? [`DTSTART;VALUE=DATE:${day.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDays(day, 1).replace(/-/g, '')}`] : [`DTSTART:${icsTime(p.starts)}`, `DTEND:${icsTime(p.starts + duration(p))}`]),
       `SUMMARY:${icsText((p.status === 'on' ? '' : 'ANNULLATA: ') + p.title + (p.tbd ? ' (ora da decidere)' : ''))}`,
       `DESCRIPTION:${icsText(['Gli orari sono indicativi e possono subire variazioni.', p.rep_days && `Si ripete ${rhythm(app, p)}`, f && `Durata: ${f.durata}\nRegia: ${f.regia}\nCon: ${f.attori}`, p.note, app.base && `${app.base}/?serata=${p.id}`].filter(Boolean).join('\n'))}`,

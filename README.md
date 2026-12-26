@@ -1,4 +1,4 @@
-# Watch Party
+# Arkanight WatchParty
 
 Serate film del gruppo su Discord e Telegram, con calendario online, avvisi sul telefono e catalogo dei film che volete vedere.
 
