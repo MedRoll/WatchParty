@@ -66,6 +66,7 @@ export async function readLink(text) {
   if (!url) return null;
   let m;
   if ((m = url.match(/themoviedb\.org\/movie\/(\d+)/))) return { tmdb: +m[1] };
+  if ((m = url.match(/themoviedb\.org\/tv\/(\d+)/))) return { tmdb: -m[1] };
   if ((m = url.match(/imdb\.com\/(?:[a-z]{2}\/)?title\/(tt\d+)/))) return { imdb: m[1] };
   if ((m = url.match(/letterboxd\.com\/(?:[\w]+\/)?film\/([\w-]+)/))) return { slug: m[1] };
   if (/^https?:\/\/boxd\.it\//.test(url)) {
@@ -75,7 +76,7 @@ export async function readLink(text) {
   }
   const rest = text.replace(url, ' ').trim();
   if (norm(rest)) return { text: rest };
-  throw new UserError('Non riesco a capire di che film si tratta da questo link. Scrivimi il titolo: /aggiungi titolo');
+  throw new UserError('Non riesco a capire di cosa si tratta da questo link. Scrivimi il titolo: /aggiungi titolo');
 }
 
 /** 'parasite-2019' -> [{q:'parasite 2019'},{q:'parasite',year:2019}] */

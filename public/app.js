@@ -46,7 +46,11 @@ const whenLine = (p) => {
   const d = p.date === S.today && p.time >= '18:00' ? 'Stasera, ' + fmt(p.date, { weekday: 'long', day: 'numeric', month: 'long' }) : dayText(p.date);
   return `${cap(d)}, ${p.tbd ? 'ora da decidere' : 'ore ' + p.time}`;
 };
-const nameOf = (p) => p.film?.title || p.title;
+const isShow = (f) => !!f && f.kind !== 'film';
+const nameOf = (p) => (p.film && !isShow(p.film) ? p.film.title : p.title);
+const num = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+/** "2 stagioni, 38 episodi da 24 minuti" */
+const size = (f) => [f.seasons && num(f.seasons, 'stagione', 'stagioni'), f.episodes && num(f.episodes, 'episodio', 'episodi') + (f.runtime ? ` da ${f.runtime} minuti` : '')].filter(Boolean).join(', ');
 const active = () => S.parties.filter((p) => !p.off);
 const coming = () => active().filter((p) => p.ends > S.now);
 const all = () => [...S.parties, ...S.ideas];
@@ -62,7 +66,7 @@ function draw() {
   if (!S) return;
   const b = $('banner');
   b.hidden = !!S.me;
-  if (!S.me) bannerText('Stai guardando come ospite. Collega questo dispositivo per rispondere, creare serate e ritrovare i tuoi film.', true);
+  if (!S.me) bannerText('Stai guardando come ospite. Collega questo dispositivo per rispondere, creare serate e ritrovare le tue scelte.', true);
   $('who').hidden = !S.me; if (S.me) $('who').firstElementChild.textContent = `Collegato come ${S.me.name}.`;
   $('new').hidden = !S.me;
   if (!all().some((p) => p.id === sel && !p.off)) sel = coming()[0]?.id ?? S.ideas[0]?.id ?? null;
@@ -94,7 +98,7 @@ function drawHero() {
   const box = $('hero'), p = all().find((x) => x.id === sel);
   if (!p) {
     return box.replaceChildren(el('div', { class: 'info' }, el('h1', { class: 'sm' }, 'Nessuna serata in programma'),
-      el('p', { class: 'facts' }, S.me ? 'Scegli un film e avvisa il gruppo: bastano pochi secondi.' : 'Appena qualcuno ne crea una, la trovi qui.'),
+      el('p', { class: 'facts' }, S.me ? 'Scegli cosa guardare e avvisa il gruppo: bastano pochi secondi.' : 'Appena qualcuno ne crea una, la trovi qui.'),
       S.me && el('button', { class: 'btn inv', onclick: () => openNew() }, 'Organizza una serata')));
   }
   const f = p.film, over = !p.idea && p.ends < S.now, t = nameOf(p), cast = [f?.actor1, f?.actor2].filter(Boolean).join(' e ');
@@ -103,7 +107,8 @@ function drawHero() {
   const line = [y > 0 && (p.names ? `Interessa a ${p.names.yes.join(', ')}` : `${y} ${y === 1 ? 'persona interessata' : 'persone interessate'}`), m > 0 && (p.names ? `Forse: ${p.names.maybe.join(', ')}` : `${m} forse`)].filter(Boolean).join('. ');
   box.replaceChildren(el('div', { class: 'info' },
     el('p', { class: 'when' }, whenLine(p)), el('h1', { class: sizeClass(t) }, t),
-    f ? el('p', { class: 'facts' }, `${f.runtime ? f.runtime + ' minuti' : 'Durata non disponibile'}${f.year ? ', ' + f.year : ''}. Regia di ${f.director || 'n.d.'}.`, cast && el('br'), cast && `Con ${cast}`) : kind && el('p', { class: 'facts' }, kind),
+    isShow(f) ? el('p', { class: 'facts' }, [`${KIND[f.kind]}${f.year ? ', ' + f.year : ''}`, size(f), f.director && `Di ${f.director}`].filter(Boolean).join('. ') + '.', cast && el('br'), cast && `Con ${cast}`)
+      : f ? el('p', { class: 'facts' }, `${f.runtime ? f.runtime + ' minuti' : 'Durata non disponibile'}${f.year ? ', ' + f.year : ''}. Regia di ${f.director || 'n.d.'}.`, cast && el('br'), cast && `Con ${cast}`) : kind && el('p', { class: 'facts' }, kind),
     p.rhythm && el('p', { class: 'facts' }, cap(p.rhythm)),
     p.note && el('p', { class: 'facts' }, p.note),
     p.poll && pollBox(p),
@@ -135,7 +140,8 @@ function drawRows() {
 }
 function row(p) {
   const f = p.film, far = !p.idea && p.date.slice(0, 7) !== S.today.slice(0, 7), n = p.count.yes;
-  const facts = f ? [[f.runtime && f.runtime + ' minuti', f.year].filter(Boolean).join(', '), f.director, f.actor1 && `Con ${[f.actor1, f.actor2].filter(Boolean).join(' e ')}`].filter(Boolean).join('. ') : [KIND[p.kind], p.note].filter(Boolean).join('. ');
+  const facts = isShow(f) ? [[KIND[f.kind], f.year].filter(Boolean).join(', '), size(f), f.actor1 && `Con ${[f.actor1, f.actor2].filter(Boolean).join(' e ')}`].filter(Boolean).join('. ')
+    : f ? [[f.runtime && f.runtime + ' minuti', f.year].filter(Boolean).join(', '), f.director, f.actor1 && `Con ${[f.actor1, f.actor2].filter(Boolean).join(' e ')}`].filter(Boolean).join('. ') : [KIND[p.kind], p.note].filter(Boolean).join('. ');
   return el('article', { class: 'row' },
     !p.idea && el('p', { class: 'd' }, el('b', {}, String(+p.date.slice(8))), el('span', {}, fmt(p.date, { weekday: 'short' }) + (far ? ' ' + fmt(p.date, { month: 'short' }) : ''))),
     poster(artOf(p), 'w185') || el('span', { class: 'nop', 'aria-hidden': 'true' }, nameOf(p)[0]),
@@ -203,11 +209,18 @@ function openNew(film, d) {
   $('dnew').showModal(); if (!film) findFilms();
 }
 function choose(f) { // film | null (da scegliere) | false (senza film)
-  picked = f; syncKind(); $('pick').hidden = f !== null; $('ltitle').hidden = f !== false; $('picked').hidden = !f;
+  picked = f; syncKind(); moreInfo(f); $('pick').hidden = f !== null; $('ltitle').hidden = f !== false; $('picked').hidden = !f;
   if (f) $('picked').replaceChildren(poster(f, 'w92') || '', el('strong', {}, name(f)), el('button', { type: 'button', class: 'link', onclick: () => { choose(null); $('fq').focus(); findFilms(); } }, 'Cambia'));
   if (f === false) $('ftitle').focus();
 }
 const name = (f) => f.title + (f.year ? ` (${f.year})` : '');
+const tag = (f) => (isShow(f) ? KIND[f.kind] : 'Film');
+/** Per una serie dice quanti episodi ci sono, così si sa da dove partire. */
+async function moreInfo(f) {
+  const h = $('fephint'), say = (x) => { h.hidden = !x.episodes; h.textContent = x.episodes ? `Contando di fila dalla prima stagione sono ${num(x.episodes, 'episodio', 'episodi')}.${x.over ? ' La serie è finita: dopo l\'ultimo si ferma da sola.' : ''}` : ''; };
+  h.hidden = true; if (!isShow(f)) return;
+  say(f); try { const r = await api('film?id=' + f.id); if (picked === f) say(r.film); } catch { /* si può creare lo stesso */ }
+}
 let seq = 0, debT;
 const debounce = (fn) => () => { clearTimeout(debT); debT = setTimeout(fn, 300); };
 async function findFilms() {
@@ -216,8 +229,8 @@ async function findFilms() {
     const [a, b] = await Promise.all([api('films?tab=gruppo&q=' + encodeURIComponent(q)), q.length > 1 ? api('films?tab=cerca&q=' + encodeURIComponent(q)) : { films: [] }]);
     if (my !== seq) return;
     const ids = new Set(a.films.map((f) => f.id)), list = [...a.films, ...b.films.filter((f) => !ids.has(f.id))].slice(0, 20);
-    $('fres').replaceChildren(...(list.length ? list.map((f) => el('button', { type: 'button', onclick: () => choose(f) }, poster(f, 'w92') || el('span'), el('span', {}, name(f), f.n > 0 && el('small', {}, f.n === 1 ? 'Lo vuole vedere 1 persona' : `Lo vogliono vedere in ${f.n}`))))
-      : [el('p', { class: 'who' }, q ? 'Nessun film trovato.' : 'Scrivi il titolo di un film.')]));
+    $('fres').replaceChildren(...(list.length ? list.map((f) => el('button', { type: 'button', onclick: () => choose(f) }, poster(f, 'w92') || el('span'), el('span', {}, name(f), el('small', {}, tag(f) + (f.n > 0 ? (f.n === 1 ? ', lo vuole vedere 1 persona' : `, lo vogliono vedere in ${f.n}`) : '')))))
+      : [el('p', { class: 'who' }, q ? 'Nessun risultato.' : 'Scrivi un titolo.')]));
   } catch (e) { err($('dnew'), e.message); }
 }
 $('fq').oninput = debounce(findFilms);
@@ -240,21 +253,21 @@ function syncMode() {
   const v = isPoll(); $('fixed').hidden = v; $('fpoll').hidden = !v; $('fdate').disabled = v; $('ftime').disabled = v || $('ftbd').checked;
   $('fgo').textContent = v ? 'Apri la votazione' : 'Crea e avvisa tutti';
 }
-function syncKind() { const ok = picked === false && ['serie tv', 'anime'].includes($('fkind').value); $('fser').hidden = !ok; if (!ok) $('frep').checked = false; $('frepbox').hidden = !$('frep').checked; }
+function syncKind() { const ok = picked ? isShow(picked) : picked === false && ['serie tv', 'anime'].includes($('fkind').value); $('fser').hidden = !ok; if (!ok) $('frep').checked = false; $('frepbox').hidden = !$('frep').checked; }
 for (const r of $('fnew').elements.mode) r.onchange = syncMode;
 $('fkind').onchange = syncKind; $('frep').onchange = syncKind;
 $('free').onclick = () => choose(false);
 $('unfree').onclick = () => { choose(null); findFilms(); };
 $('new').onclick = () => openNew();
 submit($('fnew'), async () => {
-  if (picked === null) throw new Error('Scegli un film dall\'elenco.');
+  if (picked === null) throw new Error('Scegli cosa guardare dall\'elenco.');
   if (picked === false && !$('ftitle').value.trim()) throw new Error('Scrivi un titolo per la serata.');
   if (isPoll()) {
     S = await api('poll', { film: picked?.id, title: $('ftitle').value, kind: $('fkind').value, note: $('fnote').value, options: newPoll.options(), hours: newPoll.hours() });
     location.hash = 'calendario'; select(S.created);
-    return toast(S.existed ? 'La votazione per questo film è già aperta.' : 'Votazione aperta: ho avvisato il gruppo.');
+    return toast(S.existed ? 'Questa votazione è già aperta.' : 'Votazione aperta: ho avvisato il gruppo.');
   }
-  S = await api('party', { rep: $('frep').checked ? { days: +$('fdays').value, ep: $('fep').value, n: $('fepn').value, last: $('feplast').value } : null, film: picked?.id, title: $('ftitle').value, kind: $('fkind').value, date: $('fdate').value, time: $('ftime').value, tbd: $('ftbd').checked, note: $('fnote').value });
+  S = await api('party', { rep: !$('fser').hidden && ($('frep').checked || $('fep').value) ? { days: $('frep').checked ? +$('fdays').value : 0, ep: $('fep').value, n: $('fepn').value, last: $('frep').checked ? $('feplast').value : null } : null, film: picked?.id, title: $('ftitle').value, kind: $('fkind').value, date: $('fdate').value, time: $('ftime').value, tbd: $('ftbd').checked, note: $('fnote').value });
   location.hash = 'calendario'; select(S.created);
   toast(S.existed ? 'Questa serata era già in programma.' : !S.sent ? 'Serata creata, ma l\'annuncio non è partito.' : 'Serata creata: ho avvisato il gruppo.' + (S.near ? ` Quasi alla stessa ora c'è anche ${S.near}.` : ''));
 });
@@ -276,22 +289,24 @@ $('sapple').href = 'webcal://' + feed;
 $('scopy').onclick = async () => { try { await navigator.clipboard.writeText('https://' + feed); toast('Indirizzo copiato.'); } catch { prompt('Copia questo indirizzo:', 'https://' + feed); } };
 
 // ---- Film ----
-let tab = 'gruppo', page = 0, fseq = 0;
+let tab = 'gruppo', tipo = '', page = 0, fseq = 0;
+const WHAT = { '': 'titolo', film: 'film', serie: 'serie TV', anime: 'anime' };
 async function loadFilms(more) {
   const my = ++fseq, q = $('q').value.trim(); page = more ? page + 1 : 0;
   for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
-  $('q').placeholder = tab === 'popolari' ? 'Cerca tra tutti i film' : 'Titolo, regista o attore';
-  $('imp').hidden = !S?.me;
-  if (tab === 'miei' && !S?.me) { $('shelf').replaceChildren(); $('more').hidden = true; $('fhint').replaceChildren('Qui trovi i film che hai già scelto, appena colleghi questo dispositivo. ', el('button', { class: 'link', onclick: () => openLink() }, 'Collega ora')); return; }
+  for (const b of document.querySelectorAll('[data-tipo]')) b.setAttribute('aria-pressed', String(b.dataset.tipo === tipo));
+  $('q').placeholder = tab === 'popolari' ? { '': 'Cerca film, serie e anime', film: 'Cerca tra tutti i film', serie: 'Cerca tra tutte le serie TV', anime: 'Cerca tra tutti gli anime' }[tipo] : 'Titolo, regista o attore';
+  $('imp').hidden = !S?.me || !['', 'film'].includes(tipo);
+  if (tab === 'miei' && !S?.me) { $('shelf').replaceChildren(); $('more').hidden = true; $('fhint').replaceChildren('Qui trovi quello che hai già scelto, appena colleghi questo dispositivo. ', el('button', { class: 'link', onclick: () => openLink() }, 'Collega ora')); return; }
   try {
-    const r = await api(`films?tab=${tab}&page=${page}&q=${encodeURIComponent(q)}`);
+    const r = await api(`films?tab=${tab}&tipo=${tipo}&page=${page}&q=${encodeURIComponent(q)}`);
     if (my !== fseq) return;
     const cards = r.films.map(card);
     if (more) $('shelf').append(...cards); else $('shelf').replaceChildren(...cards);
     $('more').hidden = !r.more;
-    $('fhint').textContent = r.films.length || more ? (S?.me ? 'Tocca una locandina per dire che vuoi vedere quel film. Toccala di nuovo per toglierlo.' : 'Tocca una locandina per dire che vuoi vedere quel film: la prima volta ti chiedo di collegare questo dispositivo.')
-      : q ? (tab === 'popolari' ? 'Nessun film trovato.' : 'Nessun film trovato qui. Prova a cercarlo in Popolari: la ricerca guarda tra tutti i film.')
-        : tab === 'miei' ? 'Non hai ancora scelto nessun film. Apri Popolari e tocca quelli che vuoi vedere.' : 'Il catalogo del gruppo è vuoto. Apri Popolari e scegli i primi film.';
+    $('fhint').textContent = r.films.length || more ? (S?.me ? 'Tocca una locandina per dire che vuoi vederlo. Toccala di nuovo per toglierlo.' : 'Tocca una locandina per dire che vuoi vederlo: la prima volta ti chiedo di collegare questo dispositivo.')
+      : q ? (tab === 'popolari' ? 'Nessun risultato.' : 'Qui non c\'è. Prova a cercarlo in Popolari: la ricerca guarda dappertutto.')
+        : tab === 'miei' ? `Non hai ancora scelto ${tipo === 'serie' ? 'nessuna serie TV' : 'nessun ' + WHAT[tipo]}. Apri Popolari e tocca quello che vuoi vedere.` : `Nel catalogo del gruppo non c'è ancora ${tipo === 'serie' ? 'nessuna serie TV' : 'nessun ' + WHAT[tipo]}. Apri Popolari e scegli.`;
   } catch (e) { if (my === fseq) $('fhint').textContent = e.message; }
 }
 function card(f) {
@@ -305,11 +320,12 @@ function card(f) {
 }
 function paint(c, f) {
   c.setAttribute('aria-pressed', String(!!f.mine));
-  const facts = [f.runtime && `${f.runtime} min`, f.director && `Regia: ${f.director}`, [f.actor1, f.actor2].filter(Boolean).join(', ')].filter(Boolean);
+  const facts = [...(isShow(f) ? [[KIND[f.kind], f.seasons && num(f.seasons, 'stagione', 'stagioni')].filter(Boolean).join(', '), f.episodes && num(f.episodes, 'episodio', 'episodi') + (f.runtime ? ` da ${f.runtime} min` : ''), f.director && `Di ${f.director}`] : [f.runtime && `${f.runtime} min`, f.director && `Regia: ${f.director}`]), [f.actor1, f.actor2].filter(Boolean).join(', ')].filter(Boolean);
   c.replaceChildren(el('span', { class: 'p' }, poster(f, 'w342') || el('span', {}, f.title), el('span', { class: 'w' }, f.mine ? '✓ Voglio vederlo' : '＋ Voglio vederlo')),
     el('b', {}, name(f)), ...facts.map((x) => el('span', { class: 'd' }, x)), f.n > 0 ? el('span', { class: 'c' }, f.n === 1 ? '1 persona interessata' : `${f.n} persone interessate`) : '');
 }
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; loadFilms(); };
+for (const b of document.querySelectorAll('[data-tipo]')) b.onclick = () => { tipo = b.dataset.tipo; loadFilms(); };
 $('q').oninput = debounce(() => loadFilms());
 $('more').onclick = () => loadFilms(true);
 
@@ -322,7 +338,7 @@ function drawSeen() {
   const s = A.stats;
   $('ytitle').textContent = `Il nostro ${A.year}`;
   $('year').replaceChildren(...A.years.map((y) => el('option', { value: y, selected: y === A.year }, String(y)))); $('year').closest('label').hidden = A.years.length < 2;
-  $('yhint').textContent = !s.nights ? 'Ancora nessuna serata conclusa. Dopo ogni serata qui trovate il film e i vostri voti.' : `${count(s.nights, 'serata', 'serate')}, circa ${count(s.hours, 'ora', 'ore')} insieme.${S?.me ? '' : ' Per votare collega questo dispositivo.'}`;
+  $('yhint').textContent = !s.nights ? 'Ancora nessuna serata conclusa. Dopo ogni serata qui trovate cosa avete visto e i vostri voti.' : `${count(s.nights, 'serata', 'serate')}, circa ${count(s.hours, 'ora', 'ore')} insieme.${S?.me ? '' : ' Per votare collega questo dispositivo.'}`;
   const box = (t, l, f) => l.length > 0 && el('div', {}, el('h2', {}, t), el('ol', {}, l.map((x) => el('li', {}, el('span', {}, x.title || x.name), el('b', {}, f(x))))));
   $('stats').replaceChildren(...[box('I più amati', s.best, (x) => it(x.avg)), box('I meno amati', s.worst, (x) => it(x.avg)), box('Chi organizza di più', s.hosts, (x) => count(x.n, 'serata', 'serate')), box('I più presenti', s.regulars, (x) => count(x.hours, 'ora', 'ore'))].filter(Boolean));
   $('seen').replaceChildren(...A.parties.map((p) => el('article', { class: 'row' },
@@ -352,7 +368,7 @@ $('ifile').onchange = async (ev) => {
       $('istat').textContent = r.pending ? `Film importati: ${items.length - r.pending} di ${items.length}. Puoi anche chiudere la pagina: continuo da solo.` : 'Completo durata, regista e attori…';
     } while (r.pending || r.details);
     $('istat').textContent = `Fatto: ${items.length - r.failed.length} film nella tua lista.` + (r.failed.length ? ` Non trovati: ${r.failed.slice(0, 15).join(', ')}.` : '');
-    tab = 'miei'; loadFilms();
+    tab = 'miei'; tipo = ''; loadFilms();
   } catch (e) { err($('dimp'), e.message); } finally { ev.target.disabled = false; ev.target.value = ''; }
 };
 
@@ -389,7 +405,7 @@ async function checkLink() {
 $('dlink').addEventListener('close', () => clearInterval(linkT));
 document.addEventListener('visibilitychange', () => { if (alive()) checkLink(); });
 for (const b of document.querySelectorAll('[data-link]')) b.onclick = () => openLink();
-$('leave').onclick = () => { if (!confirm('Scollegare questo dispositivo? I tuoi film e le tue risposte restano salvati.')) return; token = ''; store.set('wp_token', ''); start(); };
+$('leave').onclick = () => { if (!confirm('Scollegare questo dispositivo? Le tue scelte e le tue risposte restano salvate.')) return; token = ''; store.set('wp_token', ''); start(); };
 
 // ---- Avvio ----
 function route() {

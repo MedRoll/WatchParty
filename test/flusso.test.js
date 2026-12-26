@@ -147,7 +147,7 @@ test('sito: nomi solo a chi è del gruppo; creazione, note con HTML, calendario'
   const anon = await w.api('state'); assert.equal(anon.parties.at(-1).names, null); assert.equal(anon.parties.at(-1).host, null); assert.equal(anon.parties.at(-1).count.yes, 1);
   assert.match(last(w.calls, 'sendMessage').body.text, /&lt;b&gt;pizza/);
   assert.match((await w.api('party', t, { film: 603, date: '2020-01-01', time: '21:00' })).error, /passata/);
-  assert.match((await w.api('party', t, { title: '', date: day(5), time: '21:00' })).error, /Scegli un film/);
+  assert.match((await w.api('party', t, { title: '', date: day(5), time: '21:00' })).error, /Scegli cosa guardare/);
   assert.equal((await w.api('party', t, { title: 'Serata horror', date: day(6), time: '21:00' })).status, 200);
   const ics = await (await w.mf.dispatchFetch(w.base + '/calendario.ics')).text();
   assert.match(ics, /SUMMARY:Matrix \(1999\)/); assert.match(ics.replace(/\r\n /g, ''), /<b>pizza<\/b>\\, birra\\; e/);
@@ -232,7 +232,7 @@ test('aggiornamento: il database già in uso conserva le serate', async () => {
     const old = SCHEMA.map((x) => x.replace(/, tbd INTEGER DEFAULT 0, dc_chan[^)]*checked INTEGER DEFAULT 0/, '').replace(', src TEXT', '')); assert.notDeepEqual(old, SCHEMA);
     await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
     const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
-    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '7');
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '8');
   } finally { await w2.mf.dispose(); }
 });
 
@@ -405,7 +405,7 @@ test('reazioni: contano come interesse, si tolgono, non scavalcano le risposte',
 
 test('voti, archivio e classifica', w2do('80000', async (w2) => {
   await w2.cmd(11, 'aggiungi', { film: 'id:348' }); await w2.cmd(10, 'serata', { film: 'id:348', giorno: day(1), ora: '21:30' }); await w2.tgPress(2, 'r:1:yes');
-  const t = await w2.token('dc', 10); assert.match((await w2.api('rate', t, { party: 1, stars: 5 })).error, /dopo aver visto/);
+  const t = await w2.token('dc', 10); assert.match((await w2.api('rate', t, { party: 1, stars: 5 })).error, /dopo averlo visto/);
   await w2.reset(1, `starts=${NOW() - 30 * 3600}, ended=1`);
   if (+new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }).format(new Date()) >= 10) {
     const c = await w2.since(() => Promise.all([w2.tick(), w2.tick()])); const q = c.filter((x) => /Com'era/.test(JSON.stringify(x.body || ''))); assert.equal(q.length, 2, 'una domanda per piattaforma');
@@ -509,4 +509,56 @@ test('file sbagliati: risposta chiara, niente nella lista', w2do('80000', async 
   assert.equal(await say('f', 'watchlist.csv', Buffer.from(WL), false), undefined, 'nel gruppo i file si ignorano');
   assert.equal((await row1(w2, 'SELECT COUNT(*) n FROM imports')).n, 0);
   assert.equal((await row1(w2, "SELECT COUNT(*) n FROM kv WHERE k='last_error'")).n, 0, 'non sono errori del bot');
+}));
+
+test('catalogo: film, serie e anime insieme, senza confondere i numeri', w2do('80000', async (w2) => {
+  await w2.cmd(10, 'calendario'); const t = await w2.token('dc', 10);
+  const pop = async (tipo) => (await w2.api('films?tab=popolari&tipo=' + tipo)).films.map((f) => [f.title, f.kind]);
+  assert.deepEqual(await pop('serie'), [['Fargo', 'serie tv']]);
+  assert.deepEqual(await pop('anime'), [['Cowboy Bebop', 'anime'], ['Black Clover', 'anime']], 'senza titolo italiano si usa quello inglese');
+  assert.deepEqual((await pop('')).slice(0, 3), [['Alien', 'film'], ['Fargo', 'serie tv'], ['Cowboy Bebop', 'anime']], 'alternati');
+  const hit = (await w2.api('films?tab=popolari&q=cowboy&tipo=')).films; assert.deepEqual(hit.map((f) => f.id), [-30991]);
+  // Alien e Fargo hanno lo stesso numero su TMDB
+  await w2.api('wish', t, { film: 348, on: true }); const f = (await w2.api('wish', t, { film: -348, on: true })).film;
+  assert.deepEqual([f.title, f.kind, f.runtime, f.seasons, f.episodes, f.director, f.actor1, f.over], ['Fargo', 'serie tv', 53, 5, 51, 'Noah Hawley', 'Billy Bob Thornton', false]);
+  await w2.api('wish', t, { film: -73223, on: true });
+  const mine = async (tipo) => (await w2.api('films?tab=miei&tipo=' + tipo, t)).films.map((x) => x.id).sort((a, b) => a - b);
+  assert.deepEqual(await mine(''), [-73223, -348, 348]); assert.deepEqual(await mine('film'), [348]); assert.deepEqual(await mine('serie'), [-348]); assert.deepEqual(await mine('anime'), [-73223]);
+  assert.equal((await w2.api('films?tab=gruppo&tipo=anime')).films[0].actor1, 'Gakuto Kajiwara', 'nomi leggibili');
+  await w2.api('wish', t, { film: 348, on: false }); assert.deepEqual(await mine(''), [-73223, -348]);
+}));
+
+test('serate dal catalogo: episodi, puntate, fine da sola, lista che resta', w2do('82000', async (w2) => {
+  await w2.cmd(10, 'calendario'); const t = await w2.token('dc', 10); await w2.tgMsg(3, '/aggiungi https://www.themoviedb.org/tv/30991');
+  assert.match(last(w2.calls, 'sendMessage').body.text, /Cowboy Bebop \(1998, anime\)<\/b>\nAnime: 1 stagione, 26 episodi da 25 min, con Koichi Yamadera/);
+  let c = await w2.since(() => w2.api('party', t, { film: -30991, date: day(2), time: '21:00', rep: { days: 7, ep: 23, n: 3 } }));
+  const post = last(c, '/channels/82000/threads').body; assert.deepEqual(post.applied_tags, ['3']); assert.match(post.message.embeds[0].title, /^Cowboy Bebop, episodi 23-25$/); assert.match(post.message.embeds[0].description, /Anime: 1 stagione/); assert.doesNotMatch(post.message.embeds[0].description, /Regia|n\.d\./);
+  assert.ok(c.some((x) => /Volevate vedere <b>Cowboy Bebop/.test(x.body?.text || '')));
+  const p = await row1(w2, 'SELECT * FROM parties WHERE id=1'); assert.deepEqual([p.film_id, p.kind, p.ep_last], [-30991, 'anime', 26], 'la serie è finita: si conosce l\'ultimo episodio');
+  // guardata e votata: resta in lista finché non è finita; la prossima non richiama chi l'aveva in lista
+  await w2.reset(1, `starts=${NOW() - 5 * 3600}`); c = await w2.since(() => w2.tick());
+  const n = await row1(w2, 'SELECT * FROM parties WHERE id=2'); assert.deepEqual([n.film_id, n.ep, n.ep_n], [-30991, 26, 1]); assert.ok(!c.some((x) => /Volevate/.test(JSON.stringify(x.body || ''))));
+  const wants = async () => (await row1(w2, 'SELECT COUNT(*) n FROM wishes WHERE film_id=-30991')).n;
+  await w2.tgPress(3, 'k:1:5'); assert.equal(await wants(), 1);
+  await w2.reset(2, `starts=${NOW() - 6 * 3600}, ended=1`); await w2.tgPress(3, 'k:2:5'); assert.equal(await wants(), 0);
+  assert.equal(await row1(w2, 'SELECT id FROM parties WHERE id=3'), null);
+  const a = await w2.api('archive', t); assert.deepEqual(a.stats.best.map((x) => [x.title, x.n]), [['Cowboy Bebop', 2]]); assert.ok(a.parties.some((y) => y.title === 'Cowboy Bebop, episodio 26'));
+  // una volta sola, con gli episodi
+  const s = await w2.api('party', t, { film: -73223, date: day(4), time: '21:00', rep: { days: 0, ep: 5, n: 2 } }); const x = s.parties.find((y) => y.id === s.created);
+  assert.deepEqual([x.title, x.rhythm, (x.ends - x.starts) / 60, x.film.kind], ['Black Clover, episodi 5-6', null, 2 * 24 + 20, 'anime']);
+  assert.match(await (await w2.mf.dispatchFetch(w2.base + '/calendario.ics')).text(), /SUMMARY:Black Clover\\, episodi 5-6/);
+}));
+
+test('serie e anime dai bot: scelta chiara, suggerimenti, titolo a mano, votazione', w2do('80000', async (w2) => {
+  let c = await w2.since(() => w2.tgMsg(3, '/serata a domani 21:30'));
+  const names = last(c, 'sendMessage').body.reply_markup.inline_keyboard.flat().map((b) => b.text); assert.ok(names.includes('Alien (1979)') && names.includes('Fargo (2014, serie TV)') && names.includes('Black Clover (2017, anime)'), names.join('|'));
+  c = await w2.since(() => w2.tgMsg(3, '/aggiungi Fargo (2014, serie TV)')); assert.match(last(c, 'sendMessage').body.text, /Aggiunto: <b>Fargo \(2014, serie TV\)<\/b>\nSerie TV: 5 stagioni, 51 episodi da 53 min, di Noah Hawley, con Billy Bob/);
+  const sug = async (name, opt, value) => (await w2.dc(10, 4, { name, options: [{ name: opt, value, focused: true }] })).data.choices.map((x) => x.value);
+  assert.deepEqual(await sug('serie', 'titolo', 'black'), ['id:-73223']); assert.deepEqual(await sug('serie', 'titolo', 'alien'), []); assert.ok((await sug('serata', 'film', 'alien')).includes('id:348'));
+  c = await w2.since(() => w2.cmd(10, 'serie', { titolo: 'id:-73223', giorno: day(2), ora: '21:00', episodio: 1, per_volta: 3 }));
+  assert.match(last(c, '/channels/80000/messages').body.content, /Black Clover, episodi 1-3/);
+  // scritto a mano: se la serie esiste si aggancia la scheda, altrimenti va bene lo stesso
+  await w2.cmd(10, 'serie', { titolo: 'Fargo', giorno: day(3), ora: '21:00' }); let p = await row1(w2, "SELECT * FROM parties WHERE title='Fargo'"); assert.deepEqual([p.film_id, p.kind, p.rep_days], [-348, 'serie tv', 7]);
+  await w2.cmd(10, 'serie', { titolo: 'Serie inventata', tipo: 'anime', giorno: day(4), ora: '21:00' }); p = await row1(w2, "SELECT * FROM parties WHERE title='Serie inventata'"); assert.deepEqual([p.film_id, p.kind], [null, 'anime']);
+  c = await w2.since(() => w2.cmd(10, 'vota', { film: 'id:-30991', date: 'domani 21:30, dopodomani 21:00' })); p = await row1(w2, 'SELECT * FROM parties ORDER BY id DESC LIMIT 1'); assert.deepEqual([p.title, p.film_id, p.kind, p.status], ['Cowboy Bebop', -30991, 'anime', 'idea']);
 }));

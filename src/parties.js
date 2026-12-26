@@ -1,6 +1,6 @@
 import { UserError, html, md, cut, norm, plural } from './util.js';
 import { TBD, dayLong, dayShort, local, toUnix, validDate, validTime, whenText, addDays } from './time.js';
-import { getFilm, filmName, filmFacts, showPoster } from './films.js';
+import { SHOWS, exactShow, factLine, factRows, getFilm, isShow, partyName } from './films.js';
 import { tg, dc, hasTg, hasDc } from './net.js';
 import { logError } from './db.js';
 import { nextOccurrence } from './series.js';
@@ -13,7 +13,7 @@ export const KINDS = ['film', 'serie tv', 'anime', 'manga', 'altro'];
 const FLAGS = new Set(['r_am', 'r_30', 'started', 'ended']);
 
 /** Con l'ora da decidere la serata occupa la giornata: vale fino a mezzanotte. */
-export const minutes = (p) => p.film?.runtime || (p.ep ? (p.ep_n || 1) * (p.kind === 'anime' ? 24 : 50) : p.kind === 'anime' ? 72 : 120);
+export const minutes = (p) => (p.film && !isShow(p.film) ? p.film.runtime || 120 : p.ep ? (p.ep_n || 1) * (p.film?.runtime || (p.kind === 'anime' ? 24 : 50)) : p.kind === 'anime' ? 72 : 120);
 export const duration = (p) => (p.tbd ? 60 : (minutes(p) + 20) * 60);
 // status: 'on' in programma, 'idea' proposta senza data, 'off' annullata
 export const isIdea = (p) => p.status === 'idea';
@@ -34,10 +34,10 @@ const episodes = (r) => (!r.ep ? '' : r.ep_n > 1 ? `, episodi ${r.ep}-${r.ep + r
 
 export function shape(r) {
   if (!r) return null;
-  const film = r.fid ? { id: r.fid, title: r.ftitle, year: r.year, runtime: r.runtime, director: r.director, actor1: r.actor1, actor2: r.actor2, poster: r.fposter } : null;
+  const film = r.fid ? { id: r.fid, title: r.ftitle, year: r.year, runtime: r.runtime, director: r.director, actor1: r.actor1, actor2: r.actor2, poster: r.fposter, kind: r.fkind, seasons: r.seasons, episodes: r.episodes, over: r.over } : null;
   return { ...r, film, base: r.title, title: r.title + episodes(r) };
 }
-export const SELECT = `SELECT p.*, f.id fid, f.title ftitle, f.year, f.runtime, f.director, f.actor1, f.actor2, f.poster fposter, h.name hostname
+export const SELECT = `SELECT p.*, f.id fid, f.title ftitle, f.year, f.runtime, f.director, f.actor1, f.actor2, f.poster fposter, f.kind fkind, f.seasons, f.episodes, f.over, h.name hostname
   FROM parties p LEFT JOIN films f ON f.id=p.film_id LEFT JOIN people h ON h.id=p.host`;
 
 export async function loadParty(app, id) {
@@ -74,9 +74,9 @@ function answerLines(p, esc) {
 }
 
 export function dcCard(app, p) {
-  const off = p.status === 'off', f = p.film && filmFacts(p.film);
+  const off = p.status === 'off';
   const lines = [`🗓 ${dcWhen(app, p)}${off || p.tbd ? '' : ` (<t:${p.starts}:R>)`}`];
-  if (f) lines.push(`⏱ ${f.durata}`, `🎬 Regia: ${md(f.regia)}`, `🎭 ${md(f.attori)}`);
+  if (p.film) lines.push(...factRows(p.film, md));
   if (p.rep_days) lines.push(`🔁 ${rhythm(app, p)}`);
   if (p.note) lines.push(`📝 ${md(p.note)}`);
   if (p.options) lines.push(`\n🗳 Vota tutti i giorni in cui puoi, entro <t:${p.poll_end}:f>:`, ...p.options.map((o) => `${optionText(app, o)}${o.tbd ? ' (ora da decidere)' : ''}: **${o.n}**`));
@@ -100,9 +100,9 @@ export function dcCard(app, p) {
 }
 
 export function tgCard(app, p) {
-  const off = p.status === 'off', f = p.film && filmFacts(p.film);
+  const off = p.status === 'off';
   const lines = [`<b>${off ? 'ANNULLATA: ' : '🎬 '}${html(cut(p.title, 180))}</b>`, `🗓 ${when(app, p)}`];
-  if (f) lines.push(`⏱ ${f.durata}`, `🎥 Regia: ${html(f.regia)}`, `🎭 ${html(f.attori)}`);
+  if (p.film) lines.push(...factRows(p.film, html, '🎥'));
   if (p.rep_days) lines.push(`🔁 ${rhythm(app, p)}`);
   if (p.note) lines.push(`📝 ${html(p.note)}`);
   if (p.options) lines.push('', `🗳 Vota tutti i giorni in cui puoi, entro ${whenText(p.poll_end, app.now, app.tz)}.`);
@@ -160,7 +160,7 @@ function postName(app, p) {
 async function forumPost(app, p, message) {
   const forum = await dc(app, 'GET', `/channels/${app.cfg.dc_channel}`), tags = forum.available_tags || [];
   const find = (name) => tags.find((t) => norm(t.name) === name && !t.moderated);
-  const tag = find(p.film ? 'film' : p.kind || 'altro') || find('altro') || ((forum.flags & 16) ? tags.find((t) => !t.moderated) : null);
+  const tag = find(p.kind || 'altro') || find('altro') || ((forum.flags & 16) ? tags.find((t) => !t.moderated) : null);
   const post = await dc(app, 'POST', `/channels/${app.cfg.dc_channel}/threads`, {
     name: postName(app, p), auto_archive_duration: 10080, ...(tag ? { applied_tags: [tag.id] } : {}), message,
   });
@@ -206,7 +206,7 @@ export async function sendTgWithWishers(app, p, wish) {
 
 /** @param {{next?:boolean, thread?:string}} o next: appuntamento successivo di una serie; thread: post del forum in cui continuare */
 export async function announce(app, p, { next, thread } = {}) {
-  const c = dcCard(app, p), ping = next ? mentions(app, p, 'dc') : dcPing(app), wish = await wishers(app, p);
+  const c = dcCard(app, p), ping = next ? mentions(app, p, 'dc') : dcPing(app), wish = next ? { users: [], dc: '', tg: '' } : await wishers(app, p); // per le puntate dopo la prima basta chi segue
   const intro = p.options ? 'Quando lo guardiamo? Votate la data' : next ? 'Prossimo appuntamento' : 'Nuova serata';
   const res = await both(app, 'annuncio', {
     onDc: async () => {
@@ -229,10 +229,10 @@ const patchEvent = (app, p, body) => (hasDc(app) && p.dc_event ? dc(app, 'PATCH'
 
 const iso = (ts) => new Date(ts * 1000).toISOString();
 function eventBody(app, p) {
-  const f = p.film && filmFacts(p.film), voice = app.cfg.dc_voice;
+  const voice = app.cfg.dc_voice;
   return {
     name: cut(p.title, 100), privacy_level: 2, scheduled_start_time: iso(p.starts), scheduled_end_time: iso(p.starts + duration(p)),
-    description: cut([f && `${f.durata}. Regia: ${f.regia}. Con ${f.attori}.`, p.note, app.base].filter(Boolean).join('\n'), 1000),
+    description: cut([p.film && factLine(p.film) + '.', p.note, app.base].filter(Boolean).join('\n'), 1000),
     ...(voice ? { entity_type: 2, channel_id: voice } : { entity_type: 3, channel_id: null, entity_metadata: { location: 'Discord' } }),
   };
 }
@@ -279,18 +279,25 @@ export function startTime(app, date, time) {
   return ts;
 }
 
+/** Cosa si guarda: un titolo del catalogo, oppure uno scritto a mano. Se è una serie che esiste davvero, si aggancia la sua scheda. */
+export async function pickWork(app, { filmId, title, kind }) {
+  if (filmId) { const film = await getFilm(app, filmId, { fresh: true }); return { film, name: partyName(film), kind: film.kind || 'film' }; }
+  const name = cut(String(title || '').trim(), 120);
+  if (!name) throw new UserError('Scegli cosa guardare o scrivi un titolo.');
+  kind = KINDS.includes(kind) ? kind : 'altro';
+  const film = SHOWS.includes(kind) ? await exactShow(app, name).then((id) => id && getFilm(app, id, { fresh: true })).catch(() => null) : null;
+  return { film, name, kind };
+}
+
 /** Crea la serata e la annuncia ovunque. Un doppio tocco non ne crea due. */
 export async function createParty(app, { filmId, title, kind, date, time, note, person, rep }) {
   const starts = startTime(app, date, time);
-  const film = filmId ? await getFilm(app, filmId) : null;
-  const name = film ? filmName(film) : cut(String(title || '').trim(), 120);
-  if (!name) throw new UserError('Scegli un film o scrivi un titolo.');
-  const poster = !film && ['serie tv', 'anime'].includes(kind) ? await showPoster(app, name).catch(() => null) : null;
-  const tbd = time === TBD ? 1 : 0, s = film ? {} : checkSeries(rep);
+  const { film, name, kind: k } = await pickWork(app, { filmId, title, kind });
+  const tbd = time === TBD ? 1 : 0, s = k === 'film' ? {} : checkSeries(rep, film);
   const near = tbd ? null : await app.one(`SELECT title, starts FROM parties WHERE status='on' AND tbd=0 AND ABS(starts-?)<10800 LIMIT 1`, starts);
   const soon = starts - app.now < 40 * 60 ? 1 : 0;
-  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,created,changed,r_30,tbd,kind,poster,rep_days,rep_at,ep,ep_n,ep_last) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
-    film?.id ?? null, name, starts, cut(String(note || '').trim(), 300) || null, person.id, app.now, app.now, soon, tbd, film ? 'film' : KINDS.includes(kind) ? kind : 'altro', poster, s.days ?? null, s.days ? starts : null, s.ep ?? null, s.n ?? null, s.last ?? null);
+  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,created,changed,r_30,tbd,kind,poster,rep_days,rep_at,ep,ep_n,ep_last) VALUES(?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
+    film?.id ?? null, name, starts, cut(String(note || '').trim(), 300) || null, person.id, app.now, app.now, soon, tbd, k, s.days ?? null, s.days ? starts : null, s.ep ?? null, s.n ?? null, s.last ?? null);
   if (!row) {
     const old = await app.one(`SELECT id FROM parties WHERE status='on' AND title=? AND starts=?`, name, starts);
     return { party: await loadParty(app, old.id), existed: true };
@@ -302,10 +309,12 @@ export async function createParty(app, { filmId, title, kind, date, time, note, 
 }
 
 /** Serie a puntate: ogni quanti giorni, da quale episodio, quanti per volta, fino a quale. */
-function checkSeries(rep) {
+function checkSeries(rep, film) {
   if (!rep) return {};
   const int = (v, max) => { const n = Math.floor(+v); return n >= 1 && n <= max ? n : null; };
-  const days = +rep.days || 0, ep = int(rep.ep, 9999), n = ep ? int(rep.n, 24) || 1 : null, last = ep ? int(rep.last, 9999) : null;
+  const days = +rep.days || 0, ep = int(rep.ep, 9999), n = ep ? int(rep.n, 24) || 1 : null;
+  // Se la serie è finita e si sa quanti episodi ha, si ferma da sola.
+  const last = ep ? int(rep.last, 9999) || (days && film?.over && film.episodes >= ep ? film.episodes : null) : null;
   if (days && ![1, 7, 14].includes(days)) throw new UserError('Scegli se si ripete ogni giorno, ogni settimana o ogni due settimane.');
   if (last && last < ep) throw new UserError("L'ultimo episodio viene prima di quello da cui partite.");
   return { days: days || null, ep, n: last ? Math.min(n, last - ep + 1) : n, last };

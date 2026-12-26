@@ -8,6 +8,13 @@ const FILMS = {
   496243: ['Parasite', '기생충', '2019-05-30', 133, ['Bong Joon-ho'], ['Song Kang-ho', 'Lee Sun-kyun'], '/parasite.jpg', 80],
   603: ['Matrix', 'The Matrix', '1999-03-31', 136, ['Lana Wachowski', 'Lilly Wachowski'], ['Keanu Reeves', 'Laurence Fishburne'], null, 95],
 };
+// Serie e anime: la seconda ha nomi solo in giapponese nella versione italiana, come capita su TMDB
+const TV = {
+  348: { name: 'Fargo', original_name: 'Fargo', first_air_date: '2014-04-15', genre_ids: [80], original_language: 'en', poster_path: '/fargo.jpg', popularity: 70, by: ['Noah Hawley'], cast: ['Billy Bob Thornton', 'Allison Tolman'], len: 53, s: 5, e: 51, status: 'Returning Series' },
+  73223: { name: 'Black Clover', original_name: 'ブラッククローバー', first_air_date: '2017-10-03', genre_ids: [16, 10759], original_language: 'ja', poster_path: '/clover.jpg', popularity: 60, by: [], cast: ['梶原岳人', '島﨑信長'], en: ['Gakuto Kajiwara', 'Nobunaga Shimazaki'], len: 24, s: 4, e: 170, status: 'Returning Series' },
+  30991: { name: 'カウボーイビバップ', original_name: 'カウボーイビバップ', enName: 'Cowboy Bebop', first_air_date: '1998-04-03', genre_ids: [16], original_language: 'ja', poster_path: '/bebop.jpg', popularity: 50, by: [], cast: ['Koichi Yamadera'], len: 25, s: 1, e: 26, status: 'Ended' },
+};
+const tv = (id, lang) => { const { by, cast, en, len, s, e, status, enName, ...t } = TV[id]; return { ...t, id: +id, name: (lang === 'en-US' && enName) || t.name }; };
 const EN = { 679: 'Aliens', 603: 'The Matrix' };
 const film = (id, lang) => { const f = FILMS[id]; return { id: +id, title: (lang === 'en-US' && EN[id]) || f[0], original_title: f[1], release_date: f[2], poster_path: f[6], popularity: f[7] }; };
 
@@ -30,7 +37,15 @@ export async function makeWorld({ vars = {} } = {}) {
         const q = u.searchParams.get('query').toLowerCase(), y = u.searchParams.get('year');
         return J({ results: Object.keys(FILMS).map((id) => film(id, lang)).filter((f) => (f.title + '|' + f.original_title).toLowerCase().includes(q) && (!y || f.release_date.startsWith(y))) });
       }
-      if (u.pathname.endsWith('/search/tv')) return J({ results: [{ name: 'Black Clover', original_name: 'ブラッククローバー', poster_path: '/clover.jpg' }].filter((x) => x.name.toLowerCase() === u.searchParams.get('query').toLowerCase()) });
+      const isTv = (t, q) => [t.name, t.original_name, TV[t.id].enName].some((x) => x?.toLowerCase().includes(q));
+      if (u.pathname.endsWith('/search/tv')) { const q = u.searchParams.get('query').toLowerCase(), y = u.searchParams.get('first_air_date_year'); return J({ results: Object.keys(TV).map((id) => tv(id, lang)).filter((t) => isTv(t, q) && (!y || t.first_air_date.startsWith(y))) }); }
+      if (u.pathname.endsWith('/search/multi')) {
+        const q = u.searchParams.get('query').toLowerCase();
+        return J({ results: [...Object.keys(FILMS).map((id) => ({ ...film(id, lang), media_type: 'movie' })).filter((f) => (f.title + '|' + f.original_title).toLowerCase().includes(q)), ...Object.keys(TV).map((id) => ({ ...tv(id, lang), media_type: 'tv' })).filter((t) => isTv(t, q)), { id: 9, media_type: 'person', name: 'Persona ' + q }] });
+      }
+      if (u.pathname.endsWith('/discover/tv')) return J({ results: Object.keys(TV).map((id) => tv(id, lang)).filter((t) => (u.searchParams.get('with_original_language') === 'ja') === (t.original_language === 'ja')) });
+      const show = u.pathname.match(/\/tv\/(\d+)$/)?.[1];
+      if (show) { const t = TV[show]; return t ? J({ ...tv(show, lang), genre_ids: undefined, genres: t.genre_ids.map((id) => ({ id })), created_by: t.by.map((name) => ({ name })), episode_run_time: [], last_episode_to_air: { runtime: t.len }, number_of_seasons: t.s, number_of_episodes: t.e, status: t.status, credits: { cast: ((lang === 'en-US' && t.en) || t.cast).map((name, order) => ({ name, order })) } }) : J({}, 404); }
       if (u.pathname.endsWith('/discover/movie')) return J({ results: Object.keys(FILMS).map((id) => film(id, lang)) });
       if (u.pathname.includes('/find/')) return J({ movie_results: [film(348)] });
       const id = u.pathname.split('/').pop(), f = FILMS[id];

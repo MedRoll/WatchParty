@@ -14,8 +14,8 @@ export async function nextOccurrence(app, p, { same } = {}) {
   const slot = local(p.rep_at || p.starts, app.tz);
   let date = slot.date, starts;
   do { date = addDays(date, p.rep_days); starts = toUnix(date, slot.time, app.tz); } while (starts <= Math.max(app.now, p.rep_at || p.starts));
-  const row = await app.one(`INSERT INTO parties(title,starts,note,host,created,changed,tbd,kind,poster,rep_days,rep_at,ep,ep_n,ep_last) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
-    p.base, starts, p.note, p.host, app.now, app.now, p.tbd, p.kind, p.poster, p.rep_days, starts, ep, n, p.ep_last);
+  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,created,changed,tbd,kind,poster,rep_days,rep_at,ep,ep_n,ep_last) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
+    p.film_id, p.base, starts, p.note, p.host, app.now, app.now, p.tbd, p.kind, p.poster, p.rep_days, starts, ep, n, p.ep_last);
   if (!row) return null;
   await app.run(`INSERT INTO rsvps(party_id,person_id,answer) SELECT ?, person_id, answer FROM rsvps WHERE party_id=? AND answer<>'no'`, row.id, p.id);
   const next = await loadParty(app, row.id);

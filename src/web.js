@@ -1,13 +1,13 @@
 import { UserError, json, cut } from './util.js';
 import { TBD, addDays, local } from './time.js';
 import { personByToken, logError } from './db.js';
-import { catalog, fillDetails, filmFacts, importStep, popularFilms, queueImport, searchFilms, setWish } from './films.js';
+import { catalog, factLine, fillDetails, filmFacts, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish } from './films.js';
 import { openPoll, closePoll, vote } from './polls.js';
 import { archive, rate } from './archive.js';
 import { checkLogin, openLogin } from './login.js';
 import { answer, between, cancelParty, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards, rhythm } from './parties.js';
 
-const filmOut = (f) => f && { id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0 };
+const filmOut = (f) => f && { id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0, kind: f.kind || 'film', seasons: f.seasons, episodes: f.episodes, over: !!f.over };
 
 export async function handleApi(app, req, url) {
   try {
@@ -18,6 +18,7 @@ export async function handleApi(app, req, url) {
 
     if (path === 'state') return json(await state(app, me));
     if (path === 'archive') return json(await archive(app, me, +url.searchParams.get('year')));
+    if (path === 'film') { need(); return json({ film: filmOut(await getFilm(app, +url.searchParams.get('id'), { fresh: true })) }); }
     if (path === 'films') return json(await films(app, me, url.searchParams));
     if (req.method !== 'POST') return json({ error: 'Pagina non trovata.' }, 404);
     if (path === 'login') return json(await openLogin(app));
@@ -82,19 +83,21 @@ async function state(app, me) {
   };
 }
 
+const KIND = { film: 'film', serie: 'serie tv', anime: 'anime' };
 async function films(app, me, sp) {
+  const kind = KIND[sp.get('tipo')] || '';
   const tab = sp.get('tab') || 'gruppo', q = cut((sp.get('q') || '').trim(), 80), page = Math.min(50, Math.max(0, +sp.get('page') || 0));
   if (tab === 'gruppo' || tab === 'miei') {
     if (tab === 'miei' && !me) return { films: [], total: 0, more: false };
-    const { rows, total } = await catalog(app, { q, page, size: 40, person: me?.id || 0, mine: tab === 'miei' });
+    const { rows, total } = await catalog(app, { q, page, size: 40, person: me?.id || 0, mine: tab === 'miei', kind });
     return { films: rows.map(filmOut), total, more: (page + 1) * 40 < total };
   }
-  const list = q ? await searchFilms(app, q) : await popularFilms(app, page + 1);
+  const { list, more } = q ? { list: await searchAll(app, q, { kind }), more: false } : await popular(app, page + 1, kind);
   const js = JSON.stringify(list.map((f) => f.id));
   const known = await app.all(`SELECT f.*, (SELECT COUNT(*) FROM wishes WHERE film_id=f.id) n, EXISTS(SELECT 1 FROM wishes WHERE film_id=f.id AND person_id=?) mine
     FROM films f WHERE f.id IN (SELECT value FROM json_each(?))`, me?.id || 0, js);
   const map = new Map(known.map((k) => [k.id, k]));
-  return { films: list.map((f) => filmOut(map.get(f.id) || { ...f, n: 0, ready: 0 })), more: !q && list.length === 20 };
+  return { films: list.map((f) => filmOut(map.get(f.id) || { ...f, n: 0, ready: 0 })), more };
 }
 
 // ---- Calendario abbonabile ----
@@ -115,7 +118,7 @@ export async function calendarFeed(app) {
     L.push('BEGIN:VEVENT', `UID:serata-${p.id}@arkanight-watchparty`, `DTSTAMP:${icsTime(p.changed)}`, `LAST-MODIFIED:${icsTime(p.changed)}`, `SEQUENCE:${p.seq}`,
       ...(p.tbd ? [`DTSTART;VALUE=DATE:${day.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDays(day, 1).replace(/-/g, '')}`] : [`DTSTART:${icsTime(p.starts)}`, `DTEND:${icsTime(p.starts + duration(p))}`]),
       `SUMMARY:${icsText((p.status === 'on' ? '' : 'ANNULLATA: ') + p.title + (p.tbd ? ' (ora da decidere)' : ''))}`,
-      `DESCRIPTION:${icsText(['Gli orari sono indicativi e possono subire variazioni.', p.rep_days && `Si ripete ${rhythm(app, p)}`, f && `Durata: ${f.durata}\nRegia: ${f.regia}\nCon: ${f.attori}`, p.note, app.base && `${app.base}/?serata=${p.id}`].filter(Boolean).join('\n'))}`,
+      `DESCRIPTION:${icsText(['Gli orari sono indicativi e possono subire variazioni.', p.rep_days && `Si ripete ${rhythm(app, p)}`, f && (isShow(p.film) ? factLine(p.film) : `Durata: ${f.durata}\nRegia: ${f.regia}\nCon: ${f.attori}`), p.note, app.base && `${app.base}/?serata=${p.id}`].filter(Boolean).join('\n'))}`,
       `STATUS:${p.status === 'on' ? 'CONFIRMED' : 'CANCELLED'}`);
     if (p.status === 'on' && !p.tbd) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT30M', `DESCRIPTION:${icsText(p.title)}`, 'END:VALARM');
     L.push('END:VEVENT');

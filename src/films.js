@@ -1,4 +1,4 @@
-import { UserError, norm } from './util.js';
+import { UserError, norm, plural } from './util.js';
 import { readLink, slugQueries } from './letterboxd.js';
 
 async function tmdb(app, path, params = {}, timeout = 8000) {
@@ -17,18 +17,53 @@ async function tmdb(app, path, params = {}, timeout = 8000) {
 }
 export const tmdbCheck = (app) => tmdb(app, '/configuration');
 
-const stub = (m) => ({
-  id: m.id, title: m.title, original: m.original_title, year: +(m.release_date || '').slice(0, 4) || null,
-  poster: m.poster_path || null, pop: m.popularity || 0,
-});
+// Film, serie TV e anime stanno nella stessa tabella. TMDB numera film e serie separatamente:
+// qui le serie hanno il numero negativo, così non si confondono con i film.
+export const SHOWS = ['serie tv', 'anime'];
+const KIND_NAME = { 'serie tv': 'serie TV', anime: 'anime' };
+const ANIME_KEYWORD = '210024';
+export const isShow = (f) => !!f && SHOWS.includes(f.kind);
 
-export async function searchFilms(app, q, { year, language, timeout } = {}) {
-  const d = await tmdb(app, '/search/movie', { query: q, include_adult: 'false', year, language }, timeout);
-  return (d?.results || []).map(stub);
+const stub = (m) => {
+  const tv = m.title == null, genres = m.genre_ids || (m.genres || []).map((g) => g.id);
+  return {
+    id: tv ? -m.id : m.id, title: tv ? m.name : m.title, original: tv ? m.original_name : m.original_title,
+    year: +((tv ? m.first_air_date : m.release_date) || '').slice(0, 4) || null, poster: m.poster_path || null, pop: m.popularity || 0,
+    kind: !tv ? 'film' : genres.includes(16) && m.original_language === 'ja' ? 'anime' : 'serie tv',
+  };
+};
+/** Falso per i nomi in giapponese, coreano, russo...: in quel caso si usa la versione inglese. */
+const latin = (t) => !/[\u0370-\u1DFF\u2E80-\uD7FF\uF900-\uFAFF]/.test(t || '');
+
+/** Un elenco di TMDB; i titoli senza traduzione italiana si leggono in inglese. */
+async function listOf(app, path, params, { timeout, raw } = {}) {
+  const read = async (language) => ((await tmdb(app, path, { include_adult: 'false', language, ...params }, timeout))?.results || []).filter((m) => m.media_type !== 'person').map(stub).filter((f) => f.title);
+  const list = await read();
+  if (raw || params.language || list.every((f) => latin(f.title))) return list;
+  const en = new Map((await read('en-US').catch(() => [])).map((f) => [f.id, f.title]));
+  return list.map((f) => (latin(f.title) || !latin(en.get(f.id)) ? f : { ...f, title: en.get(f.id) || f.title }));
 }
-export async function popularFilms(app, page = 1) {
-  const d = await tmdb(app, '/discover/movie', { sort_by: 'vote_count.desc', include_adult: 'false', page });
-  return (d?.results || []).map(stub);
+export const searchFilms = (app, q, { year, language, ...o } = {}) => listOf(app, '/search/movie', { query: q, year, language }, o);
+export const searchShows = (app, q, { year, language, ...o } = {}) => listOf(app, '/search/tv', { query: q, first_air_date_year: year, language }, o);
+/** Cerca in tutto, oppure solo tra film, serie TV o anime. */
+export async function searchAll(app, q, { kind, year, ...o } = {}) {
+  if (kind === 'film') return searchFilms(app, q, { year, ...o });
+  if (kind) return (await searchShows(app, q, { year, ...o })).filter((f) => f.kind === kind);
+  if (year) return (await Promise.all([searchFilms(app, q, { year, ...o }), searchShows(app, q, { year, ...o })])).flat();
+  return listOf(app, '/search/multi', { query: q }, o);
+}
+const POPULAR = {
+  film: ['/discover/movie', {}],
+  'serie tv': ['/discover/tv', { without_keywords: ANIME_KEYWORD }],
+  anime: ['/discover/tv', { with_genres: 16, with_original_language: 'ja' }],
+};
+/** I più conosciuti; senza tipo, film, serie e anime alternati. */
+export async function popular(app, page = 1, kind = '') {
+  const kinds = kind ? [kind] : Object.keys(POPULAR);
+  const got = await Promise.all(kinds.map((k) => listOf(app, POPULAR[k][0], { sort_by: 'vote_count.desc', page, ...POPULAR[k][1] })));
+  const lists = got.map((l, i) => l.filter((f) => f.kind === kinds[i])), list = [];
+  for (let i = 0; i < 20; i++) for (const l of lists) if (l[i]) list.push(l[i]);
+  return { list, more: got.some((l) => l.length === 20) };
 }
 
 /** Miglior risultato; exact=true se titolo (e anno, se noto) coincidono. */
@@ -55,32 +90,47 @@ export async function exactFilm(app, title) {
   }
   return null;
 }
-export async function showPoster(app, title) {
+/** La serie con questo titolo, se coincide davvero. */
+export async function exactShow(app, title) {
   const list = titles(title);
   for (const [q, language] of [...list.map((t) => [t, 'en-US']), [list.at(-1), 'it-IT']]) {
-    const d = await tmdb(app, '/search/tv', { query: q, include_adult: 'false', language });
-    const hit = (d?.results || []).find((x) => norm(x.name) === norm(q) || norm(x.original_name) === norm(q));
-    if (hit?.poster_path) return hit.poster_path;
+    const hit = (await searchShows(app, q, { language })).find((x) => norm(x.title) === norm(q) || norm(x.original) === norm(q));
+    if (hit) return hit.id;
   }
   return null;
 }
 
-/** Scheda completa: titolo, anno, durata, regista, due attori. Salvata una volta sola. */
-export async function getFilm(app, id) {
+const FIELDS = ['title', 'original', 'year', 'runtime', 'director', 'actor1', 'actor2', 'poster', 'kind', 'seasons', 'episodes', 'over'];
+
+/**
+ * Scheda completa, salvata una volta sola. Con `fresh` le serie ancora in corso si rileggono, perché gli episodi aumentano.
+ * Per le serie: runtime = minuti di un episodio, director = chi l'ha creata, over = 1 se è finita.
+ */
+export async function getFilm(app, id, { fresh } = {}) {
   const row = await app.one(`SELECT * FROM films WHERE id=?`, id);
-  if (row?.ready) return row;
-  const d = await tmdb(app, `/movie/${id}`, { append_to_response: 'credits' });
-  if (!d) { if (row) await app.run(`UPDATE films SET ready=1 WHERE id=?`, id); throw new UserError('Film non trovato.'); }
-  const directors = (d.credits?.crew || []).filter((c) => c.job === 'Director').map((c) => c.name);
-  const cast = [...(d.credits?.cast || [])].sort((a, b) => a.order - b.order);
+  if (row?.ready && !(fresh && isShow(row) && !row.over)) return row;
+  const read = (language) => tmdb(app, id < 0 ? `/tv/${-id}` : `/movie/${id}`, { append_to_response: 'credits', language });
+  let d;
+  try { d = await read(); } catch (e) { if (row?.ready) return row; throw e; }
+  if (!d) { if (row) await app.run(`UPDATE films SET ready=1 WHERE id=?`, id); throw new UserError(id < 0 ? 'Serie non trovata.' : 'Film non trovato.'); }
+  const people = (x) => ({
+    by: (id < 0 ? x.created_by || [] : (x.credits?.crew || []).filter((c) => c.job === 'Director')).map((c) => c.name).slice(0, 2),
+    cast: [...(x.credits?.cast || [])].sort((a, b) => a.order - b.order).map((c) => c.name).slice(0, 2),
+  });
+  const base = stub(d);
+  let who = people(d);
+  if (![base.title, ...who.by, ...who.cast].every(latin)) {
+    const en = await read('en-US').catch(() => null);
+    if (en) { who = people(en); if (!latin(base.title)) base.title = stub(en).title || base.title; }
+  }
   const f = {
-    ...stub(d), runtime: d.runtime || null, director: directors.slice(0, 2).join(' e ') || null,
-    actor1: cast[0]?.name || null, actor2: cast[1]?.name || null, ready: 1,
+    ...base, runtime: (id < 0 ? d.episode_run_time?.[0] || d.last_episode_to_air?.runtime : d.runtime) || null, director: who.by.join(' e ') || null,
+    actor1: who.cast[0] || null, actor2: who.cast[1] || null,
+    seasons: d.number_of_seasons || null, episodes: d.number_of_episodes || null, over: /^(ended|canceled)$/i.test(id < 0 ? d.status || '' : '') ? 1 : 0, ready: 1,
   };
   delete f.pop;
-  await app.run(`INSERT INTO films(id,title,original,year,runtime,director,actor1,actor2,poster,ready) VALUES(?,?,?,?,?,?,?,?,?,1)
-    ON CONFLICT(id) DO UPDATE SET title=excluded.title,original=excluded.original,year=excluded.year,runtime=excluded.runtime,director=excluded.director,actor1=excluded.actor1,actor2=excluded.actor2,poster=excluded.poster,ready=1`,
-    f.id, f.title, f.original, f.year, f.runtime, f.director, f.actor1, f.actor2, f.poster);
+  await app.run(`INSERT INTO films(id,${FIELDS.join(',')},ready) VALUES(?,${FIELDS.map(() => '?').join(',')},1)
+    ON CONFLICT(id) DO UPDATE SET ${FIELDS.map((c) => `${c}=excluded.${c}`).join(',')},ready=1`, f.id, ...FIELDS.map((c) => f[c]));
   return f;
 }
 
@@ -90,15 +140,16 @@ export async function getFilm(app, id) {
  */
 export async function resolveFilm(app, text) {
   text = String(text || '').trim();
-  if (!text) throw new UserError('Scrivi il titolo di un film.');
-  let m = text.match(/^id:(\d+)$/);
+  if (!text) throw new UserError('Scrivi un titolo.');
+  let m = text.match(/^id:(-?\d+)$/);
   if (m) return { id: +m[1] };
   const link = await readLink(text);
   if (link?.tmdb) return { id: link.tmdb };
   if (link?.imdb) {
     const d = await tmdb(app, `/find/${link.imdb}`, { external_source: 'imdb_id' });
     if (d?.movie_results?.[0]) return { id: d.movie_results[0].id };
-    throw new UserError('Questo link non porta a un film.');
+    if (d?.tv_results?.[0]) return { id: -d.tv_results[0].id };
+    throw new UserError('Questo link non porta a un film o a una serie.');
   }
   if (link?.slug) {
     let options = [];
@@ -111,10 +162,10 @@ export async function resolveFilm(app, text) {
     if (!options.length) throw new UserError('Non trovo il film di questo link. Scrivimi il titolo.');
     return { options: options.slice(0, 5) };
   }
-  let q = link?.text || text, year;
-  if ((m = q.match(/^(.+?)\s*\((\d{4})\)$/))) { q = m[1]; year = +m[2]; }
-  const list = await searchFilms(app, q, { year });
-  if (!list.length) throw new UserError(`Non trovo nessun film con il titolo "${q}".`);
+  let q = link?.text || text, year, kind;
+  if ((m = q.match(/^(.+?)\s*\((\d{4})(?:,\s*(serie tv|anime))?\)$/i))) { q = m[1]; year = +m[2]; kind = m[3]?.toLowerCase(); }
+  const list = await searchAll(app, q, { year, kind });
+  if (!list.length) throw new UserError(`Non trovo niente con il titolo "${q}".`);
   const same = list.filter((f) => norm(f.title) === norm(q) || norm(f.original) === norm(q));
   if (list.length === 1 || (year && same.length === 1)) return { id: (same[0] || list[0]).id };
   return { options: list.slice(0, 6) };
@@ -131,22 +182,34 @@ export async function setWish(app, person, filmId, on) {
 }
 
 /** Catalogo condiviso: ogni film una volta, dal più richiesto. */
-export async function catalog(app, { q = '', page = 0, size = 10, person = 0, mine = false } = {}) {
+export async function catalog(app, { q = '', page = 0, size = 10, person = 0, mine = false, kind = '' } = {}) {
   const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
   const rows = await app.all(`SELECT f.*, COUNT(*) n, MAX(w.person_id=?1) mine, COUNT(*) OVER() total
     FROM wishes w JOIN films f ON f.id=w.film_id
-    WHERE (f.title LIKE ?2 ESCAPE '\\' OR f.original LIKE ?2 ESCAPE '\\' OR f.director LIKE ?2 ESCAPE '\\' OR f.actor1 LIKE ?2 ESCAPE '\\' OR f.actor2 LIKE ?2 ESCAPE '\\')
-    GROUP BY f.id ${mine ? 'HAVING mine=1' : ''} ORDER BY n DESC, f.title LIMIT ?3 OFFSET ?4`, person, like, size, page * size);
+    WHERE (f.title LIKE ?2 ESCAPE '\\' OR f.original LIKE ?2 ESCAPE '\\' OR f.director LIKE ?2 ESCAPE '\\' OR f.actor1 LIKE ?2 ESCAPE '\\' OR f.actor2 LIKE ?2 ESCAPE '\\') AND (?5='' OR f.kind=?5)
+    GROUP BY f.id ${mine ? 'HAVING mine=1' : ''} ORDER BY n DESC, f.title LIMIT ?3 OFFSET ?4`, person, like, size, page * size, kind);
   return { rows, total: rows[0]?.total || 0 };
 }
 
-export const filmName = (f) => f.title + (f.year ? ` (${f.year})` : '');
+/** Nome completo, per scegliere senza confondere un film con una serie: "Fargo (2014, serie TV)" */
+export const filmName = (f) => { const x = [f.year, KIND_NAME[f.kind]].filter(Boolean).join(', '); return f.title + (x ? ` (${x})` : ''); };
+/** Nome della serata: per le serie l'anno non serve, ci sono già gli episodi. */
+export const partyName = (f) => (isShow(f) ? f.title : filmName(f));
 export function filmFacts(f) {
-  return {
-    durata: f.runtime ? `${f.runtime} min` : 'durata n.d.',
-    regia: f.director || 'n.d.',
-    attori: [f.actor1, f.actor2].filter(Boolean).join(', ') || 'n.d.',
-  };
+  const attori = [f.actor1, f.actor2].filter(Boolean).join(', ');
+  if (!isShow(f)) return { durata: f.runtime ? `${f.runtime} min` : 'durata n.d.', regia: f.director || 'n.d.', attori: attori || 'n.d.' };
+  const n = [f.seasons && plural(f.seasons, 'stagione', 'stagioni'), f.episodes && plural(f.episodes, 'episodio', 'episodi') + (f.runtime ? ` da ${f.runtime} min` : '')].filter(Boolean).join(', ');
+  return { durata: `${f.kind === 'anime' ? 'Anime' : 'Serie TV'}${n ? ': ' + n : ''}`, regia: f.director, attori: attori || null };
+}
+/** Una frase con i dettagli; e = testo sicuro per la piattaforma. */
+export function factLine(f, e = (x) => x) {
+  const x = filmFacts(f);
+  return isShow(f) ? [x.durata, x.regia && `di ${e(x.regia)}`, x.attori && `con ${e(x.attori)}`].filter(Boolean).join(', ') : `${x.durata}, regia di ${e(x.regia)}, con ${e(x.attori)}`;
+}
+/** Le righe della scheda annunciata nei gruppi. */
+export function factRows(f, e, film = '🎬') {
+  const x = filmFacts(f);
+  return isShow(f) ? [`📺 ${x.durata}`, x.regia && `✍️ Di ${e(x.regia)}`, x.attori && `🎭 ${e(x.attori)}`].filter(Boolean) : [`⏱ ${x.durata}`, `${film} Regia: ${e(x.regia)}`, `🎭 ${e(x.attori)}`];
 }
 
 // ---- Importazione facoltativa dell'archivio Letterboxd (vedi public/watchlist.js: qui arrivano solo titolo e anno) ----

@@ -2,7 +2,7 @@
 import { UserError, cut, norm } from './util.js';
 import { TBD, findWhen, parseWhen } from './time.js';
 import { logError, peopleFor, personFor, setCfg } from './db.js';
-import { exactFilm, filmName, getFilm, showPoster } from './films.js';
+import { exactFilm, exactShow, filmName, getFilm, isShow } from './films.js';
 import { both, createEvent, dcCard, isIdea, loadParty, moveParty, refreshCards, sendTgWithWishers, startTime, wishers } from './parties.js';
 import { dc, hasDc } from './net.js';
 
@@ -68,15 +68,14 @@ async function addPost(app, t, kind) {
   if (date) try { starts = startTime(app, date, time || TBD); } catch { return; } // data già passata: non serve più
 
   const bare = parseWhen(name, at, app.tz).rest || name;
-  const filmId = kind === 'film' ? await exactFilm(app, bare).catch(() => null) : null;
+  const filmId = await (kind === 'film' ? exactFilm : exactShow)(app, bare).catch(() => null);
   const film = filmId ? await getFilm(app, filmId).catch(() => null) : null;
-  const poster = ['serie tv', 'anime'].includes(kind) ? await showPoster(app, bare).catch(() => null) : null;
-  const u = msg.author, title = film ? filmName(film) : cut(bare, 120);
+  const u = msg.author, title = film && !isShow(film) ? filmName(film) : cut(bare, 120); // per le serie resta il titolo scritto, che spesso dice l'episodio
   const known = await app.one(`SELECT name FROM accounts WHERE platform='dc' AND pid=?`, u.id);
   const host = await personFor(app, 'dc', u.id, known?.name || u.global_name || u.username);
 
-  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,status,created,changed,r_30,tbd,kind,poster,dc_chan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
-    film?.id ?? null, title, starts, cut(text, 200) || null, host.id, date ? 'on' : 'idea', app.now, app.now, starts - app.now < 2400 ? 1 : 0, time && date ? 0 : 1, kind, poster, t.id);
+  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,status,created,changed,r_30,tbd,kind,dc_chan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
+    film?.id ?? null, title, starts, cut(text, 200) || null, host.id, date ? 'on' : 'idea', app.now, app.now, starts - app.now < 2400 ? 1 : 0, time && date ? 0 : 1, kind, t.id);
   const id = row?.id ?? (await app.one(`SELECT id FROM parties WHERE status='on' AND title=? AND starts=?`, title, starts)).id;
   await app.run(`UPDATE posts SET party_id=? WHERE id=?`, id, t.id);
   if (!row) return; // la stessa serata esisteva già

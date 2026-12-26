@@ -1,7 +1,7 @@
 import { UserError, html, cut, plural, safeEqual } from './util.js';
 import { TBD, dayShort, local, parseWhen, validDate } from './time.js';
 import { personFor, logError, setCfg } from './db.js';
-import { catalog, filmFacts, filmName, getFilm, resolveFilm, setWish } from './films.js';
+import { catalog, factLine, filmName, getFilm, resolveFilm, setWish } from './films.js';
 import { cleanNick } from './letterboxd.js';
 import { adoptTgCard, answer, cancelParty, createParty, dayChoices, editable, isIdea, loadParty, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
 import { cancelText, createdText, linkNickname, pollText } from './discord.js';
@@ -14,9 +14,9 @@ import { importButtons, importFile, importHelp } from './import.js';
 export const TG_COMMANDS = [
   ['serata', 'Organizza una serata: /serata Alien domani 21:30'],
   ['serate', 'Le prossime serate'],
-  ['film', 'I film che vogliamo vedere'],
-  ['aggiungi', 'Aggiungi un film: titolo o link'],
-  ['scegli', 'Scegli i film toccando le locandine'],
+  ['film', 'Film, serie e anime che vogliamo vedere'],
+  ['aggiungi', 'Aggiungi un film, una serie o un anime: titolo o link'],
+  ['scegli', 'Scegli film, serie e anime toccando le locandine'],
   ['importa', 'Porta qui la tua watchlist di Letterboxd'],
   ['calendario', 'Apri il calendario'],
   ['entra', 'Collega un telefono o un PC al sito: /entra 123456'],
@@ -109,8 +109,8 @@ async function onMessage(app, msg) {
 function personalLink(app, person, priv, where) {
   const film = where === 'film';
   return priv
-    ? [[{ text: film ? 'Scegli i film' : 'Apri il calendario', url: `${app.base}/#${where}=${person.token}` }]]
-    : [[{ text: film ? 'Scegli i film' : 'Apri il tuo calendario', url: `https://t.me/${app.cfg.tg_bot}?start=${where}` }]];
+    ? [[{ text: film ? 'Scegli cosa vedere' : 'Apri il calendario', url: `${app.base}/#${where}=${person.token}` }]]
+    : [[{ text: film ? 'Scegli cosa vedere' : 'Apri il tuo calendario', url: `https://t.me/${app.cfg.tg_bot}?start=${where}` }]];
 }
 
 async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
@@ -120,14 +120,14 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
       if (arg === 'film') return onCommand(app, { cmd: 'scegli', arg: '', person, reply, priv, uid });
       if (arg === 'importa') return onCommand(app, { cmd: 'importa', arg: '', person, reply, priv, uid });
       if (arg === 'io') return onCommand(app, { cmd: 'calendario', arg: '', person, reply, priv, uid });
-      return reply(`Ciao ${html(person.name)}! Questo è <b>Arkanight WatchParty</b>: da qui organizzi le serate del gruppo.\n\n1. Scegli i film che vuoi vedere: /scegli\nHai già una watchlist su Letterboxd? Portala qui: /importa\n2. Collega Letterboxd, così i film che segni come visti spariscono dalla lista: /letterboxd nickname\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
+      return reply(`Ciao ${html(person.name)}! Questo è <b>Arkanight WatchParty</b>: da qui organizzi le serate del gruppo.\n\n1. Scegli film, serie e anime che vuoi vedere: /scegli\nHai già una watchlist su Letterboxd? Portala qui: /importa\n2. Collega Letterboxd, così i film che segni come visti spariscono dalla lista: /letterboxd nickname\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
     case 'serata': {
-      if (!arg) return reply('Scrivi il film, e se vuoi anche giorno e ora:\n<code>/serata Alien domani 21:30</code>', personalLink(app, person, priv, 'io'));
+      if (!arg) return reply('Scrivi cosa guardare, e se vuoi anche giorno e ora:\n<code>/serata Alien domani 21:30</code>', personalLink(app, person, priv, 'io'));
       const w = parseWhen(arg, app.now, app.tz);
       if (!w.rest) { w.rest = arg; w.date = w.time = null; }
       const r = await resolveFilm(app, w.rest);
       if (r.id) return partyStep(app, { film: r.id, date: w.date, time: w.time, uid, person, show: reply });
-      return reply('Quale film?', r.options.map((f) => [btn(filmName(f), `s:${f.id}:${compact(w.date, w.time)}:${uid}`)]));
+      return reply('Quale?', r.options.map((f) => [btn(filmName(f), `s:${f.id}:${compact(w.date, w.time)}:${uid}`)]));
     }
     case 'serate': {
       const list = await upcoming(app, 10);
@@ -135,7 +135,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     }
     case 'film': { const v = await filmPage(app, 0, arg); return reply(v.text, v.kb); }
     case 'aggiungi': return addFlow(app, arg, uid, person, reply);
-    case 'scegli': return reply(priv ? 'Tocca le locandine dei film che vuoi vedere. Il link è personale: non condividerlo.' : 'Ti apro la tua pagina in privato:', personalLink(app, person, priv, 'film'));
+    case 'scegli': return reply(priv ? 'Tocca le locandine di film, serie e anime che vuoi vedere. Il link è personale: non condividerlo.' : 'Ti apro la tua pagina in privato:', personalLink(app, person, priv, 'film'));
     case 'calendario': return reply(priv ? 'Dal tuo calendario rispondi alle serate e ne crei di nuove. Il link è personale: non condividerlo.' : `Il calendario del gruppo: ${app.base}`, personalLink(app, person, priv, 'io'));
     case 'importa': return priv ? reply(importHelp, importButtons) : reply('Si fa in privato, bastano un paio di minuti:', [[{ text: 'Importa la watchlist', url: `https://t.me/${app.cfg.tg_bot}?start=importa` }]]);
     case 'entra': return reply(html(await approveLogin(app, arg, person)));
@@ -146,12 +146,12 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     }
     case 'vota': {
       const w = parseOptions(app, arg);
-      if (!w.title || w.options.length < 2) return reply('Scrivi il film e almeno due giorni, separati da virgole:\n<code>/vota Alien venerdì 21:30, sabato 21:00, domenica</code>\n\nPer una serie o un anime apri la votazione dal sito, con "Nuova serata".', personalLink(app, person, priv, 'io'));
+      if (!w.title || w.options.length < 2) return reply('Scrivi il titolo e almeno due giorni, separati da virgole:\n<code>/vota Alien venerdì 21:30, sabato 21:00, domenica</code>', personalLink(app, person, priv, 'io'));
       const r = await resolveFilm(app, w.title);
-      if (!r.id) return reply(`Ci sono più film possibili: ${html(r.options.map(filmName).join(', '))}.\nRiscrivi il comando con l'anno, per esempio: <code>/vota ${html(filmName(r.options[0]))} venerdì 21:30, sabato</code>`);
+      if (!r.id) return reply(`Ci sono più titoli possibili: ${html(r.options.map(filmName).join(', '))}.\nRiscrivi il comando con l'anno, per esempio: <code>/vota ${html(filmName(r.options[0]))} venerdì 21:30, sabato</code>`);
       return reply(html(pollText(await openPoll(app, { filmId: r.id, options: w.options, person }))));
     }
-    case 'serie': return reply('Le serie a puntate si creano dal sito: "Nuova serata", poi "Non è un film", e spunta "Si ripete".', personalLink(app, person, priv, 'io'));
+    case 'serie': return reply('Le serie a puntate si creano dal sito: "Nuova serata", scegli la serie o l\'anime e spunta "Si ripete".', personalLink(app, person, priv, 'io'));
     case 'classifica': return reply(await rankingText(app, person, { b: (x) => `<b>${html(x)}</b>`, e: html }), app.base ? [[{ text: 'Vedi tutto sul sito', url: `${app.base}/#visti` }]] : undefined);
     case 'annulla': case 'sposta': {
       const list = await editable(app, person);
@@ -175,8 +175,7 @@ async function addFlow(app, text, uid, person, reply) {
   return reply(wishText(await setWish(app, person, r.id, true)));
 }
 function wishText(r) {
-  const f = filmFacts(r.film);
-  return `${r.on ? 'Aggiunto' : 'Tolto'}: <b>${html(filmName(r.film))}</b>\n${f.durata}, regia di ${html(f.regia)}, con ${html(f.attori)}\nInteressati: ${r.n}`;
+  return `${r.on ? 'Aggiunto' : 'Tolto'}: <b>${html(filmName(r.film))}</b>\n${factLine(r.film, html)}\nInteressati: ${r.n}`;
 }
 
 const dayKb = (app, make) => rowsOf(dayChoices(app, 12).map((d, i) => btn(i === 0 ? 'Oggi' : i === 1 ? 'Domani' : dayShort(d), make(d))), 3);
@@ -195,14 +194,13 @@ const PAGE = 8;
 async function filmPage(app, page, q) {
   while (new TextEncoder().encode(q).length > 40) q = q.slice(0, -1);
   const { rows, total } = await catalog(app, { q, page, size: PAGE });
-  if (!rows.length) return { text: q ? `Nessun film del catalogo corrisponde a "${html(q)}".` : 'Il catalogo è ancora vuoto. Aggiungi film con /scegli o /aggiungi', kb: [] };
+  if (!rows.length) return { text: q ? `Niente nel catalogo corrisponde a "${html(q)}".` : 'Il catalogo è ancora vuoto. Aggiungi film, serie e anime con /scegli o /aggiungi', kb: [] };
   const pages = Math.ceil(total / PAGE), k0 = page * PAGE;
   const list = rows.map((f, i) => {
-    const x = filmFacts(f);
-    return `${k0 + i + 1}. <b>${html(filmName(f))}</b>, ${plural(f.n, 'interessato', 'interessati')}\n${x.durata}, regia di ${html(x.regia)}, con ${html(x.attori)}`;
+    return `${k0 + i + 1}. <b>${html(filmName(f))}</b>, ${plural(f.n, 'interessato', 'interessati')}\n${factLine(f, html)}`;
   });
   return {
-    text: `<b>${q ? `Film: ${html(q)}` : 'Film che vogliamo vedere'}</b>\n\n${list.join('\n\n')}\n\nTocca un numero se vuoi vederlo anche tu.${pages > 1 ? ` Pagina ${page + 1} di ${pages}.` : ''}`,
+    text: `<b>${q ? `Ricerca: ${html(q)}` : 'Cosa vogliamo vedere'}</b>\n\n${list.join('\n\n')}\n\nTocca un numero se vuoi vederlo anche tu.${pages > 1 ? ` Pagina ${page + 1} di ${pages}.` : ''}`,
     kb: [...rowsOf(rows.map((f, i) => btn(`＋ ${k0 + i + 1}`, `w:${f.id}:${page}:${q}`)), 4),
       ...(pages > 1 ? [[...(page ? [btn('Indietro', `p:${page - 1}:${q}`)] : []), ...(page < pages - 1 ? [btn('Avanti', `p:${page + 1}:${q}`)] : [])]] : [])],
   };

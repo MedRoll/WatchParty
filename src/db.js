@@ -5,7 +5,7 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, token TEXT UNIQUE NOT NULL, lb TEXT, lb_checked INTEGER DEFAULT 0, lb_error TEXT)`,
   `CREATE TABLE IF NOT EXISTS accounts(platform TEXT, pid TEXT, person_id INTEGER NOT NULL, name TEXT, admin INTEGER DEFAULT 0, member_until INTEGER DEFAULT 0, PRIMARY KEY(platform,pid))`,
   `CREATE INDEX IF NOT EXISTS accounts_person ON accounts(person_id)`,
-  `CREATE TABLE IF NOT EXISTS films(id INTEGER PRIMARY KEY, title TEXT NOT NULL, original TEXT, year INTEGER, runtime INTEGER, director TEXT, actor1 TEXT, actor2 TEXT, poster TEXT, ready INTEGER DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS films(id INTEGER PRIMARY KEY, title TEXT NOT NULL, original TEXT, year INTEGER, runtime INTEGER, director TEXT, actor1 TEXT, actor2 TEXT, poster TEXT, ready INTEGER DEFAULT 0, kind TEXT DEFAULT 'film', seasons INTEGER, episodes INTEGER, over INTEGER DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS wishes(film_id INTEGER, person_id INTEGER, PRIMARY KEY(film_id,person_id)) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS wishes_person ON wishes(person_id)`,
   `CREATE TABLE IF NOT EXISTS seen(person_id INTEGER, film_id INTEGER, day TEXT, PRIMARY KEY(person_id,film_id,day)) WITHOUT ROWID`,
@@ -30,16 +30,19 @@ export const SCHEMA = [
 const ADDED = {
   parties: ['tbd INTEGER DEFAULT 0', 'dc_chan TEXT', 'kind TEXT', 'poster TEXT', 'poll_end INTEGER', 'rep_days INTEGER', 'rep_at INTEGER', 'ep INTEGER', 'ep_n INTEGER', 'ep_last INTEGER', 'r_vote INTEGER DEFAULT 0', 'checked INTEGER DEFAULT 0'],
   rsvps: ['src TEXT'],
+  films: ["kind TEXT DEFAULT 'film'", 'seasons INTEGER', 'episodes INTEGER', 'over INTEGER DEFAULT 0'],
 };
 let schemaOk = false;
 export async function ensureSchema(env) {
   if (schemaOk) return;
   const row = await env.DB.prepare(`SELECT v FROM kv WHERE k='schema'`).first().catch(() => null);
-  if (row?.v !== '7') {
+  if (row?.v !== '8') {
     if (row) for (const [table, cols] of Object.entries(ADDED)) for (const col of cols) {
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
     }
-    await env.DB.batch([...SCHEMA, `INSERT INTO kv VALUES('schema','7') ON CONFLICT(k) DO UPDATE SET v='7'`].map((s) => env.DB.prepare(s)));
+    // Le schede con nomi in alfabeti non latini si rileggono, per avere la versione inglese
+    const again = `UPDATE films SET ready=0 WHERE title||COALESCE(director,'')||COALESCE(actor1,'')||COALESCE(actor2,'') GLOB '*[぀-ヿ一-鿿가-힣Ѐ-ӿ]*'`;
+    await env.DB.batch([...SCHEMA, again, `INSERT INTO kv VALUES('schema','8') ON CONFLICT(k) DO UPDATE SET v='8'`].map((s) => env.DB.prepare(s)));
   }
   schemaOk = true;
 }

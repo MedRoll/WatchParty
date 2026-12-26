@@ -10,7 +10,7 @@ export const importHelp = `<b>Porta qui la tua watchlist di Letterboxd</b>
 L'app di Letterboxd non permette di esportare.
 
 <b>Dal PC (più semplice)</b>
-Apri ${EXPORT} nel browser, accedi e si scarica un file ZIP. Poi mandamelo da Telegram, oppure caricalo sul sito: Film, "Importa da Letterboxd".
+Apri ${EXPORT} nel browser, accedi e si scarica un file ZIP. Poi mandamelo da Telegram, oppure caricalo sul sito: Catalogo, "Importa da Letterboxd".
 
 <b>Dal telefono</b>
 1. Tocca «Copia l'indirizzo» e incollalo nella barra in alto di Chrome o Safari.

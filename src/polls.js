@@ -1,8 +1,7 @@
 // Votazione della data (facoltativa): ognuno sceglie tutti i giorni in cui può, vince il più votato.
 import { UserError, cut, html, md, plural } from './util.js';
 import { TBD, local, parseWhen } from './time.js';
-import { filmName, getFilm, showPoster } from './films.js';
-import { announce, isIdea, KINDS, loadParty, mayEdit, moveParty, notify, refreshCards, startTime } from './parties.js';
+import { announce, isIdea, loadParty, mayEdit, moveParty, notify, pickWork, refreshCards, startTime } from './parties.js';
 
 const HOURS = [6, 12, 24, 48, 72, 168];
 
@@ -35,13 +34,11 @@ export async function openPoll(app, { partyId, filmId, title, kind, note, option
       app.q(`UPDATE parties SET poll_end=?, changed=? WHERE id=?`, end, app.now, id),
     ]);
   } else {
-    const film = filmId ? await getFilm(app, filmId) : null, name = film ? filmName(film) : cut(String(title || '').trim(), 120);
-    if (!name) throw new UserError('Scegli un film o scrivi un titolo.');
+    const { film, name, kind: k } = await pickWork(app, { filmId, title, kind });
     const twin = await app.one(`SELECT id FROM parties WHERE status='idea' AND title=? AND poll_end IS NOT NULL`, name);
     if (twin) return { party: await loadParty(app, twin.id), existed: true };
-    const k = film ? 'film' : KINDS.includes(kind) ? kind : 'altro', poster = ['serie tv', 'anime'].includes(k) ? await showPoster(app, name).catch(() => null) : null;
-    id = (await app.one(`INSERT INTO parties(film_id,title,starts,note,host,status,created,changed,tbd,kind,poster,poll_end) VALUES(?,?,0,?,?,'idea',?,?,1,?,?,?) RETURNING id`,
-      film?.id ?? null, name, cut(String(note || '').trim(), 300) || null, person.id, app.now, app.now, k, poster, end)).id;
+    id = (await app.one(`INSERT INTO parties(film_id,title,starts,note,host,status,created,changed,tbd,kind,poll_end) VALUES(?,?,0,?,?,'idea',?,?,1,?,?) RETURNING id`,
+      film?.id ?? null, name, cut(String(note || '').trim(), 300) || null, person.id, app.now, app.now, k, end)).id;
     await app.run(`INSERT INTO rsvps(party_id,person_id,answer) VALUES(?,?,'yes')`, id, person.id);
   }
   await app.run(`INSERT INTO options(party_id,starts,tbd) SELECT ?, value->>'starts', value->>'tbd' FROM json_each(?)`, id, JSON.stringify(list));

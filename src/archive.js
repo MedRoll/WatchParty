@@ -3,6 +3,7 @@ import { UserError, html, md, plural } from './util.js';
 import { local, toUnix } from './time.js';
 import { SELECT, both, dcPing, duration, loadParty, mentions, minutes, sendTg, shape } from './parties.js';
 import { dc } from './net.js';
+import { isShow } from './films.js';
 
 const num = (n) => n.toFixed(1).replace('.', ',').replace(',0', '');
 const STARS = [1, 2, 3, 4, 5];
@@ -20,15 +21,16 @@ export async function rateTg(app, p) {
     reply_markup: { inline_keyboard: [STARS.map((n) => ({ text: `${n} ★`, callback_data: `k:${p.id}:${n}` }))] } };
 }
 
-/** Il voto vale anche come "visto": il film esce dalla lista dei desideri. */
+/** Il voto vale anche come "visto": il titolo esce dalla lista dei desideri. Le serie solo quando sono finite. */
+const finished = (p) => !isShow(p.film) || (p.ep && p.ep + (p.ep_n || 1) - 1 >= (p.ep_last || (p.film.over && p.film.episodes) || Infinity));
 export async function rate(app, id, person, stars) {
   const p = await loadParty(app, id);
-  if (p.status !== 'on' || p.starts > app.now) throw new UserError('Si vota dopo aver visto il film.');
+  if (p.status !== 'on' || p.starts > app.now) throw new UserError('Si vota dopo averlo visto.');
   if (stars === 0) await app.run(`DELETE FROM ratings WHERE party_id=? AND person_id=?`, id, person.id);
   else {
     if (!STARS.includes(stars)) throw new UserError('Il voto va da 1 a 5.');
     await app.run(`INSERT INTO ratings VALUES(?,?,?) ON CONFLICT(party_id,person_id) DO UPDATE SET stars=excluded.stars`, id, person.id, stars);
-    if (p.film) await app.run(`DELETE FROM wishes WHERE film_id=? AND person_id=?`, p.film.id, person.id);
+    if (p.film && finished(p)) await app.run(`DELETE FROM wishes WHERE film_id=? AND person_id=?`, p.film.id, person.id);
   }
   return p;
 }
@@ -64,7 +66,7 @@ export async function archive(app, me, year) {
   const parties = list.map((p) => {
     const v = by.get(p.id) || [];
     return {
-      id: p.id, title: p.film?.title && !p.ep ? p.film.title : p.title, year: p.film?.year || null, date: local(p.starts, app.tz).date, kind: p.kind, poster: p.film?.poster || p.poster, host: me ? p.hostname : null,
+      id: p.id, title: p.film && !isShow(p.film) ? p.film.title : p.title, year: p.film?.year || null, date: local(p.starts, app.tz).date, kind: p.kind, poster: p.film?.poster || p.poster, host: me ? p.hostname : null,
       avg: v.length ? Math.round(mean(v) * 10) / 10 : null, votes: v.length, mine: me ? v.find((x) => x.person_id === me.id)?.stars || 0 : 0,
       names: me ? v.map((x) => `${x.name} ${x.stars}`) : null, edit: !!me && (!!me.admin || p.host === me.id),
     };

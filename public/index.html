@@ -23,7 +23,7 @@
   <nav aria-label="Sezioni">
     <a href="#calendario" data-nav="calendario">Programma</a>
     <a href="#mese" data-nav="mese" class="solotel">Mese</a>
-    <a href="#film" data-nav="film">Film</a>
+    <a href="#film" data-nav="film">Catalogo</a>
     <a href="#visti" data-nav="visti">Visti</a>
   </nav>
   <button class="tema" id="tema"></button>
@@ -55,15 +55,18 @@
 
 <main id="film" class="films" hidden>
   <div class="tools">
-    <div class="tabs" role="group" aria-label="Quali film">
+    <div class="tabs" role="group" aria-label="Quale elenco">
       <button data-tab="gruppo">Del gruppo</button><button data-tab="miei">I miei</button><button data-tab="popolari">Popolari</button>
     </div>
     <label class="search"><span class="vh">Cerca</span><input id="q" type="search" placeholder="Titolo, regista o attore" autocomplete="off"></label>
     <button class="btn" id="imp">Importa da Letterboxd</button>
   </div>
+  <div class="types" role="group" aria-label="Tipo">
+    <button data-tipo="">Tutto</button><button data-tipo="film">Film</button><button data-tipo="serie">Serie TV</button><button data-tipo="anime">Anime</button>
+  </div>
   <p class="hint" id="fhint"></p>
   <div class="shelf" id="shelf"></div>
-  <button class="btn more" id="more" hidden>Mostra altri film</button>
+  <button class="btn more" id="more" hidden>Mostra altro</button>
 </main>
 
 <main id="visti" class="seen" hidden>
@@ -81,15 +84,15 @@
 <dialog id="dnew" aria-labelledby="dnewt"><form method="dialog" id="fnew">
   <h2 id="dnewt">Nuova serata</h2>
   <div id="pick">
-    <label>Film<input id="fq" type="search" placeholder="Cerca un film" autocomplete="off"></label>
+    <label>Cosa guardiamo?<input id="fq" type="search" placeholder="Cerca un film, una serie o un anime" autocomplete="off"></label>
     <div class="results" id="fres"></div>
-    <button type="button" class="link" id="free">Non è un film, o non è ancora deciso</button>
+    <button type="button" class="link" id="free">Non lo trovo, o non è ancora deciso</button>
   </div>
   <div id="picked" class="picked" hidden></div>
   <div id="ltitle" hidden>
     <label>Titolo della serata<input id="ftitle" maxlength="120" placeholder="Per esempio: Attack on Titan, episodi 1-4"></label>
     <label>Tipo<select id="fkind"><option value="film">Film da decidere</option><option value="serie tv">Serie TV</option><option value="anime">Anime</option><option value="altro">Altro</option></select></label>
-    <button type="button" class="link" id="unfree">Scegli un film</button>
+    <button type="button" class="link" id="unfree">Cerca nel catalogo</button>
   </div>
   <div class="mode" role="radiogroup" aria-label="Quando">
     <label><input type="radio" name="mode" value="fixed" checked><span>So già il giorno</span></label><label><input type="radio" name="mode" value="poll"><span>Facciamo votare</span></label>
@@ -98,10 +101,12 @@
     <div class="two"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>
     <label class="check"><input type="checkbox" id="ftbd">L'ora è ancora da decidere</label>
     <div id="fser" hidden>
+      <div class="two"><label>Da episodio<input type="number" id="fep" min="1" max="9999" inputmode="numeric" placeholder="facoltativo"></label><label>Quanti episodi<input type="number" id="fepn" min="1" max="24" inputmode="numeric" placeholder="1"></label></div>
+      <p class="epn" id="fephint" hidden></p>
       <label class="check"><input type="checkbox" id="frep">Si ripete, a puntate</label>
-      <div id="frepbox" hidden>
-        <label>Ogni quanto<select id="fdays"><option value="7">Ogni settimana</option><option value="14">Ogni due settimane</option><option value="1">Ogni giorno</option></select></label>
-        <div class="three"><label>Da episodio<input type="number" id="fep" min="1" max="9999" inputmode="numeric" placeholder="1"></label><label>Per volta<input type="number" id="fepn" min="1" max="24" inputmode="numeric" placeholder="1"></label><label>Ultimo<input type="number" id="feplast" min="1" max="9999" inputmode="numeric" placeholder="–"></label></div>
+      <div id="frepbox" class="two" hidden>
+        <label>Ogni quanto<select id="fdays"><option value="7">Settimana</option><option value="14">2 settimane</option><option value="1">Giorno</option></select></label>
+        <label>Ultimo episodio<input type="number" id="feplast" min="1" max="9999" inputmode="numeric" placeholder="facoltativo"></label>
       </div>
     </div>
   </div>
@@ -128,7 +133,7 @@
 
 <dialog id="dlink" aria-labelledby="dlinkt">
   <h2 id="dlinkt">Collega questo dispositivo</h2>
-  <p>Così ritrovi qui i tuoi film, le tue risposte e i tuoi voti, uguali su telefono e PC.</p>
+  <p>Così ritrovi qui le tue scelte, le tue risposte e i tuoi voti, uguali su telefono e PC.</p>
   <a class="btn main wide" id="ltg" target="_blank" rel="noopener" hidden>Conferma su Telegram</a>
   <p id="lcode" hidden><span></span> <b class="code"></b></p>
   <p class="hint" id="lwait" role="status"></p>
@@ -152,7 +157,7 @@
 
 <dialog id="dimp" aria-labelledby="dimpt">
   <h2 id="dimpt">Importa da Letterboxd</h2>
-  <p>Porta qui tutta la tua watchlist in un colpo solo. Se ti è più comodo, puoi anche mandare il file in chat privata al bot Telegram.</p>
+  <p>Porta qui tutta la tua watchlist di film in un colpo solo. Se ti è più comodo, puoi anche mandare il file in chat privata al bot Telegram.</p>
   <ol><li><b>Dal PC:</b> apri <a href="https://letterboxd.com/data/export/" target="_blank" rel="noopener">l'esportazione di Letterboxd</a> e accedi: si scarica un file ZIP.<br><b>Dal telefono</b> quel link apre l'app, che non esporta: <button type="button" class="link" id="icopy">copia l'indirizzo</button> e incollalo nella barra di Chrome o Safari. Se si apre lo stesso l'app, torna nel browser e incollalo di nuovo.</li><li>Scegli qui sotto il file scaricato, così com'è.</li></ol>
   <label class="file btn main">Scegli il file<input type="file" id="ifile" accept=".zip,.csv"></label>
   <p id="istat" role="status"></p>

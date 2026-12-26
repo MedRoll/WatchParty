@@ -1,6 +1,6 @@
 # Arkanight WatchParty
 
-Serate film del gruppo su Discord e Telegram, con calendario online, avvisi sul telefono e catalogo dei film che volete vedere.
+Serate film, serie TV e anime del gruppo su Discord e Telegram, con calendario online, avvisi sul telefono e catalogo di quello che volete vedere.
 
 [![Installa su Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/MedRoll/WatchParty)
 
@@ -49,7 +49,7 @@ Se il gruppo Telegram è numeroso, rendi il bot amministratore: riconosce i memb
 | `/serata` | Crea una serata e avvisa tutti. Su Telegram: `/serata Alien domani 21:30` |
 | `/serate` | Le prossime serate |
 | `/film` | Il catalogo del gruppo |
-| `/aggiungi` | Aggiunge un film, da titolo o link (Letterboxd, IMDb, TMDB) |
+| `/aggiungi` | Aggiunge un film, una serie o un anime, da titolo o link (IMDb, TMDB; Letterboxd per i film) |
 | `/scegli` | Apre la pagina con le locandine |
 | `/calendario` | Apre il calendario |
 | `/entra` | Collega al sito un telefono o un PC, col codice mostrato dalla pagina |
@@ -67,13 +67,17 @@ Chi apre il sito senza link personale vede programma, film e classifica come osp
 
 Discord e Telegram partono come due persone separate: per unirle scrivi `/letterboxd` con lo stesso nickname su entrambi.
 
+## Film, serie TV e anime
+
+Stanno nello stesso catalogo, con i filtri Tutto, Film, Serie TV e Anime. Per "anime" si intendono le serie animate giapponesi; i film d'animazione restano tra i film. Dati, episodi e locandine arrivano da TMDB. Letterboxd riguarda i film: serie e anime si aggiungono dal sito o con `/aggiungi`. Votare una puntata non toglie la serie dalla lista, succede solo con l'ultima.
+
 ## Votazione della data
 
 È facoltativa: in "Nuova serata" scegli "Facciamo votare" e proponi da due a cinque giorni. Ognuno vota tutti i giorni in cui può, da Discord, Telegram o sito. Alla scadenza vince il più votato (a parità, il più vicino) e la serata va in calendario da sola. Si può aprire anche su una proposta senza data.
 
 ## Serie a puntate
 
-In "Nuova serata" premi "Non è un film", scegli Serie TV o Anime e spunta "Si ripete, a puntate". Finita una serata nasce la successiva, con l'episodio che avanza. Chi seguiva resta tra gli interessati. Si può saltare una volta o fermare tutta la serie.
+In "Nuova serata" cerca la serie o l'anime, indica da quale episodio partite e quanti ne guardate, e spunta "Si ripete, a puntate". Gli episodi si contano di fila dalla prima stagione. Se la serie è finita, si ferma da sola dopo l'ultimo. Finita una serata nasce la successiva, con l'episodio che avanza. Chi seguiva resta tra gli interessati. Si può saltare una volta o fermare tutta la serie.
 
 ## Voti e archivio
 
@@ -111,7 +115,7 @@ Cuori, spunte, pollici in su e simili sul post di una serata valgono come "Mi in
 ## Letterboxd
 
 - Una volta al giorno il bot legge il feed RSS pubblico dei profili collegati e toglie dalla lista i film segnati nel diario.
-- La watchlist non è nel feed e Letterboxd vieta di leggerne le pagine con un programma. Si sceglie quindi dal sito, o si importa l'archivio esportato: si manda lo ZIP in chat privata al bot Telegram (`/importa`), oppure lo si carica dalla pagina Film. Del file si legge solo la watchlist.
+- La watchlist non è nel feed e Letterboxd vieta di leggerne le pagine con un programma. Si sceglie quindi dal sito, o si importa l'archivio esportato: si manda lo ZIP in chat privata al bot Telegram (`/importa`), oppure lo si carica dalla pagina Catalogo. Del file si legge solo la watchlist.
 - Chi usa sia Discord sia Telegram scrive lo stesso nickname su entrambi: i due account si uniscono.
 
 ## Da sapere

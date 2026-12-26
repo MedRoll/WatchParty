@@ -1,7 +1,7 @@
 import { UserError, json, md, cut, plural } from './util.js';
 import { TBD, dayLong, parseWhen, validTime } from './time.js';
 import { personFor, setNickname, logError } from './db.js';
-import { catalog, filmFacts, filmName, resolveFilm, searchFilms, setWish } from './films.js';
+import { SHOWS, catalog, factLine, filmName, isShow, resolveFilm, searchAll, searchShows, setWish } from './films.js';
 import { checkNick, cleanNick, syncDiary } from './letterboxd.js';
 import { answer, cancelParty, createParty, dayChoices, dcCard, editable, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
 import { dc } from './net.js';
@@ -10,16 +10,16 @@ import { rankingText, rate, rateDc } from './archive.js';
 import { approveLogin } from './login.js';
 
 const S = 3; // opzione di testo
-const film = { type: S, name: 'film', description: 'Titolo, oppure link di Letterboxd, IMDb o TMDB', required: true, autocomplete: true };
+const film = { type: S, name: 'film', description: 'Film, serie o anime: titolo, oppure link di Letterboxd, IMDb o TMDB', required: true, autocomplete: true };
 const giorno = { type: S, name: 'giorno', description: 'Scegli o scrivi: domani, sabato, 27/12', required: true, autocomplete: true };
 const ora = { type: S, name: 'ora', description: 'Per esempio 21:30. Lasciala vuota se è ancora da decidere', autocomplete: true };
 const serata = { type: S, name: 'serata', description: 'Quale serata', required: true, autocomplete: true };
 export const COMMANDS = [
   { name: 'serata', description: 'Organizza una serata e avvisa tutti', options: [film, giorno, ora, { type: S, name: 'note', description: 'Facoltativo: piattaforma, lingua, cosa portare', max_length: 300 }] },
   { name: 'serate', description: 'Le prossime serate in programma' },
-  { name: 'film', description: 'Il catalogo dei film che il gruppo vuole vedere', options: [{ type: S, name: 'cerca', description: 'Titolo, regista o attore' }] },
-  { name: 'aggiungi', description: 'Aggiungi un film a quelli che vuoi vedere', options: [film] },
-  { name: 'scegli', description: 'Apri la pagina dove scegli i film toccando le locandine' },
+  { name: 'film', description: 'Il catalogo di film, serie e anime che il gruppo vuole vedere', options: [{ type: S, name: 'cerca', description: 'Titolo, regista o attore' }] },
+  { name: 'aggiungi', description: 'Aggiungi un film, una serie o un anime a quelli che vuoi vedere', options: [film] },
+  { name: 'scegli', description: 'Apri la pagina dove scegli film, serie e anime toccando le locandine' },
   { name: 'calendario', description: 'Apri il calendario delle serate' },
   { name: 'entra', description: 'Collega al sito un telefono o un PC, col codice che vedi sulla pagina', options: [{ type: S, name: 'codice', description: 'Il codice di 6 cifre', required: true, max_length: 10 }] },
   { name: 'letterboxd', description: 'Collega il tuo profilo Letterboxd (solo nickname)', options: [{ type: S, name: 'nickname', description: 'Il tuo nickname su Letterboxd', required: true }] },
@@ -27,8 +27,8 @@ export const COMMANDS = [
   { name: 'annulla', description: 'Annulla una tua serata', options: [serata, { type: 5, name: 'tutta_la_serie', description: 'Per le serie a puntate: ferma anche le prossime' }] },
   { name: 'vota', description: 'Fai votare la data al gruppo', options: [film, { type: S, name: 'date', description: 'Da 2 a 5 giorni: venerdì 21:30, sabato 21:00, domenica', required: true, max_length: 200 }, { type: 4, name: 'ore', description: 'Per quante ore si vota (24 se lo lasci vuoto)', choices: [6, 12, 24, 48, 72].map((n) => ({ name: `${n} ore`, value: n })) }] },
   { name: 'serie', description: 'Una serata che si ripete, con gli episodi che avanzano da soli', options: [
-    { type: S, name: 'titolo', description: 'Per esempio Black Clover', required: true, max_length: 100 },
-    { type: S, name: 'tipo', description: 'Serie TV o anime', required: true, choices: [{ name: 'Serie TV', value: 'serie tv' }, { name: 'Anime', value: 'anime' }] },
+    { type: S, name: 'titolo', description: "Scrivi e scegli dall'elenco, per esempio Black Clover", required: true, max_length: 100, autocomplete: true },
+    { type: S, name: 'tipo', description: 'Serve solo se il titolo non è nell\'elenco', choices: [{ name: 'Serie TV', value: 'serie tv' }, { name: 'Anime', value: 'anime' }] },
     { ...giorno, description: 'Il primo appuntamento' }, { ...ora },
     { type: 4, name: 'ogni', description: 'Ogni quanto si ripete (una settimana se lo lasci vuoto)', choices: [{ name: 'Ogni settimana', value: 7 }, { name: 'Ogni due settimane', value: 14 }, { name: 'Ogni giorno', value: 1 }] },
     { type: 4, name: 'episodio', description: 'Da quale episodio partite', min_value: 1 }, { type: 4, name: 'per_volta', description: 'Quanti episodi per serata', min_value: 1, max_value: 24 }, { type: 4, name: 'ultimo', description: "L'ultimo episodio: poi la serie si ferma", min_value: 1 },
@@ -93,9 +93,10 @@ async function suggest(app, i) {
     return list.filter((p) => p.title.toLowerCase().includes(v.toLowerCase())).map((p) => ({ name: cut(`${p.title}, ${when(app, p)}`, 100), value: String(p.id) })).slice(0, 25);
   }
   if (/^https?:/.test(v)) return [{ name: 'Usa questo link', value: v.slice(0, 100) }];
+  const only = f.name === 'titolo'; // /serie: niente film
   const [mine, web] = await Promise.all([
-    catalog(app, { q: v, size: 10 }).then((c) => c.rows),
-    v.length > 1 ? searchFilms(app, v, { timeout: 2000 }).catch(() => []) : [],
+    catalog(app, { q: v, size: only ? 40 : 10 }).then((c) => c.rows.filter((x) => !only || isShow(x)).slice(0, 10)),
+    v.length > 1 ? (only ? searchShows : searchAll)(app, v, { timeout: 2000, raw: true }).catch(() => []) : [],
   ]);
   const seen = new Set(mine.map((x) => x.id));
   return [...mine.map((x) => ({ name: cut(`${filmName(x)}, lo ${x.n === 1 ? 'vuole 1' : `vogliono in ${x.n}`}`, 100), value: `id:${x.id}` })),
@@ -135,7 +136,7 @@ function later(app, i, job) {
 async function oneFilm(app, text) {
   const r = await resolveFilm(app, text);
   if (r.id) return r.id;
-  throw new UserError(`Ci sono più film possibili: ${r.options.map(filmName).join(', ')}.\nRipeti il comando e scegli quello giusto dall'elenco che compare mentre scrivi.`);
+  throw new UserError(`Ci sono più titoli possibili: ${r.options.map(filmName).join(', ')}.\nRipeti il comando e scegli quello giusto dall'elenco che compare mentre scrivi.`);
 }
 
 export function createdText(app, r) {
@@ -162,15 +163,15 @@ async function command(app, i, person) {
     }
     case 'film': return { type: 4, data: await filmPage(app, 0, (o.cerca || '').slice(0, 60)) };
     case 'aggiungi': return later(app, i, async () => {
-      const r = await setWish(app, person, await oneFilm(app, o.film), true), f = filmFacts(r.film);
-      return { content: `Aggiunto: **${md(filmName(r.film))}**\n${f.durata}, regia di ${md(f.regia)}, con ${md(f.attori)}.\nLo ${r.n === 1 ? 'vuoi vedere solo tu, per ora' : `volete vedere in ${r.n}`}.` };
+      const r = await setWish(app, person, await oneFilm(app, o.film), true);
+      return { content: `Aggiunto: **${md(filmName(r.film))}**\n${factLine(r.film, md)}.\nLo ${r.n === 1 ? 'vuoi vedere solo tu, per ora' : `volete vedere in ${r.n}`}.` };
     });
-    case 'scegli': return say('Questo link è personale: non condividerlo.', linkBtn('Scegli i film', `${app.base}/#film=${person.token}`));
+    case 'scegli': return say('Questo link è personale: non condividerlo.', linkBtn('Scegli cosa vedere', `${app.base}/#film=${person.token}`));
     case 'calendario': return say('Questo link è personale: con il tuo rispondi alle serate e ne crei di nuove.', linkBtn('Apri il calendario', `${app.base}/#io=${person.token}`));
     case 'entra': return say(md(await approveLogin(app, o.codice, person)));
     case 'letterboxd': {
       const nick = cleanNick(o.nickname);
-      return later(app, i, async () => ({ content: await linkNickname(app, person, nick, 'dc') , ...linkBtn('Scegli i film', `${app.base}/#film=${(await person4(app, i)).token}`) }));
+      return later(app, i, async () => ({ content: await linkNickname(app, person, nick, 'dc') , ...linkBtn('Scegli cosa vedere', `${app.base}/#film=${(await person4(app, i)).token}`) }));
     }
     case 'sposta': {
       const date = o.giorno && readDay(app, o.giorno), time = o.ora && needTime(o.ora);
@@ -188,13 +189,13 @@ async function command(app, i, person) {
     }
     case 'serie': {
       const date = readDay(app, o.giorno), time = needTime(o.ora);
-      return later(app, i, async () => ({ content: createdText(app, await createParty(app, { title: o.titolo, kind: o.tipo, date, time, person, rep: { days: o.ogni || 7, ep: o.episodio, n: o.per_volta, last: o.ultimo } })) }));
+      return later(app, i, async () => ({ content: createdText(app, await createParty(app, { ...(/^id:-\d+$/.test(o.titolo) ? { filmId: +o.titolo.slice(3) } : { title: o.titolo, kind: SHOWS.includes(o.tipo) ? o.tipo : 'serie tv' }), date, time, person, rep: { days: o.ogni || 7, ep: o.episodio, n: o.per_volta, last: o.ultimo } })) }));
     }
     case 'classifica': return { type: 4, data: { embeds: [{ color: 0xffcf2e, description: (await rankingText(app, person, { b: (x) => `**${x}**`, e: md })).slice(0, 4000), ...(app.base ? { title: 'Classifica', url: `${app.base}/#visti` } : {}) }] } };
   }
   throw new UserError('Comando sconosciuto.');
 }
-export const pollText = (r) => (r.existed ? 'La votazione per questo film è già aperta.' : r.sent ? 'Votazione aperta: ho avvisato il gruppo.' : "La votazione è salvata, ma l'annuncio non è partito: controlla la pagina di configurazione.");
+export const pollText = (r) => (r.existed ? 'Questa votazione è già aperta.' : r.sent ? 'Votazione aperta: ho avvisato il gruppo.' : "La votazione è salvata, ma l'annuncio non è partito: controlla la pagina di configurazione.");
 export function cancelText(app, p) {
   if (p.next) return `Saltata: ${p.title}. La prossima è ${when(app, p.next)}. Per fermare tutta la serie annullala dal sito.`;
   return `Annullata: ${p.title}. Ho avvisato il gruppo.`;
@@ -221,17 +222,16 @@ export async function linkNickname(app, person, nick, platform) {
 const PAGE = 10;
 async function filmPage(app, page, q) {
   const { rows, total } = await catalog(app, { q, page, size: PAGE });
-  if (!rows.length) return { content: q ? `Nessun film del catalogo corrisponde a "${md(q)}".` : 'Il catalogo è ancora vuoto. Ognuno può aggiungere film con /scegli o /aggiungi', embeds: [], components: [], allowed_mentions: { parse: [] } };
+  if (!rows.length) return { content: q ? `Niente nel catalogo corrisponde a "${md(q)}".` : 'Il catalogo è ancora vuoto. Ognuno può aggiungere film, serie e anime con /scegli o /aggiungi', embeds: [], components: [], allowed_mentions: { parse: [] } };
   const pages = Math.ceil(total / PAGE), key = cut(q, 60);
   return {
     content: '',
     embeds: [{
-      title: q ? cut(`Film: ${q}`, 200) : 'Film che vogliamo vedere', color: 0xff9eb5,
+      title: q ? cut(`Ricerca: ${q}`, 200) : 'Cosa vogliamo vedere', color: 0xff9eb5,
       description: rows.map((f) => {
-        const x = filmFacts(f);
-        return `**${md(filmName(f))}**, ${plural(f.n, 'interessato', 'interessati')}\n${x.durata}, regia di ${md(x.regia)}, con ${md(x.attori)}`;
+        return `**${md(filmName(f))}**, ${plural(f.n, 'interessato', 'interessati')}\n${factLine(f, md)}`;
       }).join('\n\n').slice(0, 4000),
-      footer: { text: `Pagina ${page + 1} di ${pages}, ${plural(total, 'film', 'film')}. Dati: TMDB` },
+      footer: { text: `Pagina ${page + 1} di ${pages}, ${plural(total, 'titolo', 'titoli')}. Dati: TMDB` },
     }],
     components: [
       { type: 1, components: [{ type: 3, custom_id: 'w', placeholder: 'Voglio vederlo anch\'io', options: rows.map((f) => ({ label: cut(filmName(f), 100), value: String(f.id) })) }] },
