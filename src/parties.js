@@ -6,7 +6,7 @@ import { logError } from './db.js';
 
 const POSTER = 'https://image.tmdb.org/t/p/w342';
 const COLOR = 0xff9eb5, COLOR_OFF = 0x6b7f7a;
-export const ANSWERS = { yes: 'Ci sono', maybe: 'Forse', no: 'No' };
+export const ANSWERS = { yes: 'Mi interessa', maybe: 'Forse', no: 'No' };
 /** Tipi di serata: corrispondono alle etichette del forum Discord con lo stesso nome. */
 export const KINDS = ['film', 'serie tv', 'anime', 'manga', 'altro'];
 const FLAGS = new Set(['r_am', 'r_30', 'started', 'ended']);
@@ -69,7 +69,7 @@ export function dcCard(app, p) {
       footer: { text: `Organizza ${p.hostname || 'il gruppo'}` },
     }],
     components: off ? [] : [{ type: 1, components: [
-      { type: 2, style: 3, label: 'Ci sono', custom_id: `r:${p.id}:yes` },
+      { type: 2, style: 3, label: 'Mi interessa', custom_id: `r:${p.id}:yes` },
       { type: 2, style: 2, label: 'Forse', custom_id: `r:${p.id}:maybe` },
       { type: 2, style: 2, label: 'No', custom_id: `r:${p.id}:no` },
       ...(app.base ? [{ type: 2, style: 5, label: 'Calendario', url: app.base }] : []),
@@ -88,7 +88,7 @@ export function tgCard(app, p) {
   return {
     text: lines.join('\n'),
     keyboard: { inline_keyboard: off ? [] : [
-      [{ text: '✅ Ci sono', callback_data: `r:${p.id}:yes` }, { text: '🤔 Forse', callback_data: `r:${p.id}:maybe` }, { text: '❌ No', callback_data: `r:${p.id}:no` }],
+      [{ text: '✅ Mi interessa', callback_data: `r:${p.id}:yes` }, { text: '🤔 Forse', callback_data: `r:${p.id}:maybe` }, { text: '❌ No', callback_data: `r:${p.id}:no` }],
       ...(app.base ? [[{ text: '🗓 Calendario', url: app.base }]] : []),
     ] },
   };
@@ -329,7 +329,7 @@ export async function tickParties(app) {
       } else if (!r.r_am && local(r.starts, app.tz).date === here.date && app.now >= ten && r.changed < ten && left > 2 * 3600) {
         if (!(await claim(app, r.id, 'r_am'))) continue;
         const p = await loadParty(app, r.id), yes = names(p, 'yes').length;
-        const tail = (yes ? `Per ora ${plural(yes, 'presente', 'presenti')}.` : 'Nessuno ha ancora risposto.') + (p.tbd ? ` ${p.hostname || 'Chi organizza'} può fissare l'ora con /sposta` : '');
+        const tail = (yes ? `Per ora ${plural(yes, 'persona interessata', 'persone interessate')}.` : 'Nessuno ha ancora risposto.') + (p.tbd ? ` ${p.hostname || 'Chi organizza'} può fissare l'ora con /sposta` : '');
         const w = when(app, p);
         const res = await notify(app, p, 'avviso del mattino', `Promemoria: **${md(p.title)}** ${w}. ${md(tail)}`, `☀️ Promemoria: <b>${html(p.title)}</b> ${w}. ${html(tail)}`, true);
         if (!res.sent) await app.run(`UPDATE parties SET r_am=0 WHERE id=?`, r.id);

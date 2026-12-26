@@ -43,7 +43,7 @@ test('risposta da Telegram: si aggiorna anche la scheda Discord', async () => {
   const c = await w.since(() => w.tgPress(2, 'r:1:yes'));
   const f = c.find((x) => x.method === 'PATCH' && x.path.includes('/channels/80000/messages/')).body.embeds[0].fields[0];
   assert.match(f.name, /\(2\)/); assert.match(f.value, /Disc10, Tele2/);
-  assert.match(last(c, 'editMessageCaption').body.caption, /Ci sono \(2\)/);
+  assert.match(last(c, 'editMessageCaption').body.caption, /Mi interessa \(2\)/);
   const r = await w.dc(11, 3, { custom_id: 'r:1:maybe' });
   assert.equal(r.type, 7); assert.match(r.data.embeds[0].fields[1].name, /Forse \(1\)/);
 });

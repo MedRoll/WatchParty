@@ -62,7 +62,7 @@ main{flex:1;padding-bottom:56px}
 .row .x p{font-size:16px;line-height:1.35}.row .x .n{font-weight:700}
 .row .y{flex:none;margin-left:auto;display:flex;align-items:center;gap:20px}
 .row .t{width:106px;font-size:40px;line-height:1;font-weight:900;font-stretch:75%}.row .t.tbd{font-size:21px}
-.ans{width:118px;min-height:48px;border:3px solid var(--act);background:none;font-weight:800}
+.ans{width:138px;padding:0;min-height:48px;border:3px solid var(--act);background:none;font-weight:800}
 .ans.si{background:var(--act);color:var(--on-act)}
 .off{margin-top:18px}.off summary{padding:10px 0;font-weight:700;cursor:pointer}.off p{padding:3px 0}
 

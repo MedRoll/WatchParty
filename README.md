@@ -67,7 +67,7 @@ In `/setup`, come canale degli annunci puoi scegliere un forum. Ogni serata crea
 ## Avvisi
 
 - Alla creazione, alle 10 del giorno stesso, circa 30 minuti prima, e a ogni spostamento o annullamento.
-- Trenta minuti prima viene menzionato chi ha risposto "Ci sono" o "Forse".
+- Trenta minuti prima viene menzionato chi ha risposto "Mi interessa" o "Forse".
 - Chi preme "Mi interessa" sull'evento Discord riceve anche l'avviso di inizio.
 
 ## Letterboxd

@@ -45,7 +45,7 @@ const whenLine = (p) => {
 const nameOf = (p) => p.film?.title || p.title;
 const active = () => S.parties.filter((p) => !p.off);
 const coming = () => active().filter((p) => p.ends > S.now);
-const ANS = { yes: 'Ci sono', maybe: 'Forse', no: 'No' };
+const ANS = { yes: 'Mi interessa', maybe: 'Forse', no: 'No' };
 let sel = null; // serata in primo piano
 
 // ---- Programma ----
@@ -78,8 +78,8 @@ function drawHero() {
   }
   const f = p.film, over = p.ends < S.now, t = nameOf(p), cast = [f?.actor1, f?.actor2].filter(Boolean).join(' e ');
   const kind = { 'serie tv': 'Serie TV', anime: 'Anime', manga: 'Manga' }[p.kind];
-  const who = (n, names, one, many) => n > 0 && (names ? `${n === 1 ? one : many}: ${names.join(', ')}` : `${n} ${n === 1 ? one : many}`);
-  const line = [who(p.count.yes, p.names?.yes, 'Presente', 'Presenti'), who(p.count.maybe, p.names?.maybe, 'Forse', 'Forse')].filter(Boolean).join('. ');
+  const y = p.count.yes, m = p.count.maybe;
+  const line = [y > 0 && (p.names ? `Interessa a ${p.names.yes.join(', ')}` : `${y} ${y === 1 ? 'persona interessata' : 'persone interessate'}`), m > 0 && (p.names ? `Forse: ${p.names.maybe.join(', ')}` : `${m} forse`)].filter(Boolean).join('. ');
   box.replaceChildren(el('div', { class: 'info' },
     el('p', { class: 'when' }, whenLine(p)), el('h1', { class: sizeClass(t) }, t),
     f ? el('p', { class: 'facts' }, `${f.runtime ? f.runtime + ' minuti' : 'Durata non disponibile'}${f.year ? ', ' + f.year : ''}. Regia di ${f.director || 'n.d.'}.`, cast && el('br'), cast && `Con ${cast}`) : kind && el('p', { class: 'facts' }, kind),
@@ -99,7 +99,7 @@ function drawRows() {
     return el('article', { class: 'row' },
       el('p', { class: 'd' }, el('b', {}, String(+p.date.slice(8))), el('span', {}, fmt(p.date, { weekday: 'short' }) + (far ? ' ' + fmt(p.date, { month: 'short' }) : ''))),
       poster(f, 'w185') || el('span', { class: 'nop', 'aria-hidden': 'true' }, nameOf(p)[0]),
-      el('div', { class: 'x' }, el('h2', {}, el('button', { onclick: () => select(p.id) }, nameOf(p))), el('p', {}, facts), el('p', { class: 'n' }, n ? `${n} ${n === 1 ? 'presente' : 'presenti'}` : 'Nessuna risposta')),
+      el('div', { class: 'x' }, el('h2', {}, el('button', { onclick: () => select(p.id) }, nameOf(p))), el('p', {}, facts), el('p', { class: 'n' }, n ? `Interessa a ${n}` : 'Nessuna risposta')),
       el('div', { class: 'y' }, el('p', { class: 't' + (p.tbd ? ' tbd' : '') }, p.tbd ? 'Ora da decidere' : p.time),
         S.me && el('button', { class: 'ans' + (p.mine === 'yes' ? ' si' : ''), 'aria-label': `${nameOf(p)}: ${p.mine ? 'hai risposto ' + ANS[p.mine] + ', cambia' : 'rispondi'}`, onclick: () => { select(p.id); $('hero').querySelector('.rsvp button')?.focus({ preventScroll: true }); } }, p.mine ? ANS[p.mine] : 'Rispondi')));
   }));

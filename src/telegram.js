@@ -198,7 +198,7 @@ async function onButton(app, cb) {
     if (kind === 'r') {
       if (String(chat.id) === app.cfg.tg_chat) await adoptTgCard(app, +a[0], cb.message);
       const p = await answer(app, +a[0], person, a[1]);
-      await toast({ yes: 'Segnato: ci sei!', maybe: 'Segnato: forse.', no: 'Segnato: non ci sei.' }[a[1]]);
+      await toast({ yes: 'Segnato: ti interessa!', maybe: 'Segnato: forse.', no: 'Segnato: no.' }[a[1]]);
       return await refreshCards(app, p);
     }
     if (kind === 'w') {
