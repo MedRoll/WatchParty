@@ -28,6 +28,7 @@ Tieni i tre token in un blocco note mentre fai i passaggi. **Non condividerli co
 2. Estrai lo zip e trascina **tutto il contenuto** della cartella nella pagina del repository, compreso `.dev.vars.example`. Poi premi **Commit changes**.
 
 ### 5. Cloudflare
+0. Nella [pagina D1](https://dash.cloudflare.com/?to=/:account/workers/d1) crea un database chiamato `watch-party`, copia il suo **Database ID** e mettilo in `wrangler.jsonc`, alla voce `database_id`. Non è una password.
 1. Premi **Deploy to Cloudflare** in cima a questa pagina e accedi, o crea un account gratuito.
 2. Collega GitHub. Cloudflare crea una sua copia del progetto: dai a questa copia un nome diverso, per esempio `watch-party-online`.
 3. Incolla i tre token e inventa una password lunga per `ADMIN_KEY`. Se non usi Discord o Telegram, al posto di quel token scrivi `no`.
