@@ -3,7 +3,7 @@ import { json } from './util.js';
 import { handleDiscord } from './discord.js';
 import { handleTelegram } from './telegram.js';
 import { handleApi, calendarFeed } from './web.js';
-import { handleSetup } from './setup.js';
+import { handleSetup, refreshCommands } from './setup.js';
 import { tickParties } from './parties.js';
 import { recheck, syncPosts } from './posts.js';
 import { tickPolls } from './polls.js';
@@ -30,6 +30,7 @@ export default {
     await step('promemoria', tickParties(app));
     await step('votazioni', tickPolls(app));
     await step('voti', askRatings(app));
+    await step('comandi', refreshCommands(app));
     // Quando arrivano proposte nuove dal forum, il resto aspetta il giro dopo.
     if (await step('proposte dal forum', syncPosts(app))) return;
     await step('reazioni', recheck(app));

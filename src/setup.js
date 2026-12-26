@@ -26,6 +26,16 @@ export async function handleSetup(app, req, url) {
   }
 }
 
+/** Dopo un aggiornamento registra da solo i comandi nuovi, senza ripassare dalla configurazione. */
+const cmdsId = () => { let h = 5381; for (const ch of JSON.stringify([COMMANDS, TG_COMMANDS])) h = (h * 33 ^ ch.charCodeAt(0)) >>> 0; return String(h); };
+export async function refreshCommands(app) {
+  const id = cmdsId();
+  if (app.cfg.cmds === id || (!hasTg(app) && !hasDc(app))) return;
+  if (hasTg(app)) await tg(app, 'setMyCommands', { commands: TG_COMMANDS });
+  if (hasDc(app)) await dc(app, 'PUT', `/applications/${app.cfg.dc_app}/guilds/${app.cfg.dc_guild}/commands`, COMMANDS);
+  await setCfg(app, { cmds: id });
+}
+
 /** Si può ripetere quante volte si vuole: ogni apertura ricontrolla e sistema tutto. */
 async function install(app) {
   const guard = (p) => p.catch((e) => ({ error: e.message }));

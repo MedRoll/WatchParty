@@ -4,6 +4,7 @@ import { personByToken, logError } from './db.js';
 import { catalog, fillDetails, filmFacts, importStep, popularFilms, queueImport, searchFilms, setWish } from './films.js';
 import { openPoll, closePoll, vote } from './polls.js';
 import { archive, rate } from './archive.js';
+import { checkLogin, openLogin } from './login.js';
 import { answer, between, cancelParty, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards, rhythm } from './parties.js';
 
 const filmOut = (f) => f && { id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0 };
@@ -13,12 +14,14 @@ export async function handleApi(app, req, url) {
     const token = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
     const me = await personByToken(app, token);
     const path = url.pathname.slice(5), body = req.method === 'POST' ? await req.json().catch(() => ({})) : null;
-    const need = () => { if (!me) throw new UserError('Per farlo apri il sito dal tuo link personale: scrivi /calendario al bot.'); return me; };
+    const need = () => { if (!me) throw new UserError('Per farlo collega prima questo dispositivo: tocca "Collega questo dispositivo".'); return me; };
 
     if (path === 'state') return json(await state(app, me));
     if (path === 'archive') return json(await archive(app, me, +url.searchParams.get('year')));
     if (path === 'films') return json(await films(app, me, url.searchParams));
     if (req.method !== 'POST') return json({ error: 'Pagina non trovata.' }, 404);
+    if (path === 'login') return json(await openLogin(app));
+    if (path === 'login/check') return json(await checkLogin(app, body.secret));
     if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, n: r.n, mine: r.on, ready: 1 }) }); }
     if (path === 'rsvp') { const p = await answer(app, +body.party, need(), body.answer); app.wait(refreshCards(app, p)); return json(await state(app, me)); }
     if (path === 'party') {
@@ -86,11 +89,10 @@ async function films(app, me, sp) {
     const { rows, total } = await catalog(app, { q, page, size: 40, person: me?.id || 0, mine: tab === 'miei' });
     return { films: rows.map(filmOut), total, more: (page + 1) * 40 < total };
   }
-  if (!me) throw new UserError('Per cercare nuovi film apri il sito dal tuo link personale: scrivi /scegli al bot.');
   const list = q ? await searchFilms(app, q) : await popularFilms(app, page + 1);
   const js = JSON.stringify(list.map((f) => f.id));
   const known = await app.all(`SELECT f.*, (SELECT COUNT(*) FROM wishes WHERE film_id=f.id) n, EXISTS(SELECT 1 FROM wishes WHERE film_id=f.id AND person_id=?) mine
-    FROM films f WHERE f.id IN (SELECT value FROM json_each(?))`, me.id, js);
+    FROM films f WHERE f.id IN (SELECT value FROM json_each(?))`, me?.id || 0, js);
   const map = new Map(known.map((k) => [k.id, k]));
   return { films: list.map((f) => filmOut(map.get(f.id) || { ...f, n: 0, ready: 0 })), more: !q && list.length === 20 };
 }

@@ -53,12 +53,15 @@ const artOf = (p) => ({ poster: p.film?.poster || p.poster });
 const ANS = { yes: 'Mi interessa', maybe: 'Forse', no: 'No' };
 let sel = null; // serata in primo piano
 
+const bannerText = (t, link) => { $('banner').firstElementChild.textContent = t; $('banner').lastElementChild.hidden = !link; };
+
 // ---- Programma ----
 function draw() {
   if (!S) return;
   const b = $('banner');
   b.hidden = !!S.me;
-  if (!S.me) b.textContent = 'Stai guardando il programma. Per rispondere, creare serate e scegliere film scrivi /calendario al bot su Discord o Telegram: ti dà il tuo link personale.';
+  if (!S.me) bannerText('Stai guardando come ospite. Collega questo dispositivo per rispondere, creare serate e ritrovare i tuoi film.', true);
+  $('who').hidden = !S.me; if (S.me) $('who').firstElementChild.textContent = `Collegato come ${S.me.name}.`;
   $('new').hidden = !S.me;
   if (!all().some((p) => p.id === sel && !p.off)) sel = coming()[0]?.id ?? S.ideas[0]?.id ?? null;
   drawHero(); drawRows(); drawMonth();
@@ -179,7 +182,7 @@ function submit(form, fn) {
   });
 }
 function openNew(film, d) {
-  if (!S?.me) return toast('Per creare una serata scrivi /calendario al bot e apri il tuo link personale.');
+  if (!S?.me) return openLink();
   err($('dnew')); choose(film || null); $('fq').value = ''; $('fnote').value = ''; $('ftitle').value = '';
   $('ftbd').checked = false; $('ftbd').onchange(); $('fnew').elements.mode.value = 'fixed'; newPoll = pollRows($('fpoll')); syncMode();
   for (const k of ['fep', 'fepn', 'feplast']) $(k).value = '';
@@ -266,20 +269,21 @@ async function loadFilms(more) {
   for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
   $('q').placeholder = tab === 'popolari' ? 'Cerca tra tutti i film' : 'Titolo, regista o attore';
   $('imp').hidden = !S?.me;
-  if (tab !== 'gruppo' && !S?.me) { $('shelf').replaceChildren(); $('more').hidden = true; $('fhint').textContent = 'Per scegliere i film scrivi /scegli al bot e apri il tuo link personale.'; return; }
+  if (tab === 'miei' && !S?.me) { $('shelf').replaceChildren(); $('more').hidden = true; $('fhint').replaceChildren('Qui trovi i film che hai già scelto, appena colleghi questo dispositivo. ', el('button', { class: 'link', onclick: () => openLink() }, 'Collega ora')); return; }
   try {
     const r = await api(`films?tab=${tab}&page=${page}&q=${encodeURIComponent(q)}`);
     if (my !== fseq) return;
     const cards = r.films.map(card);
     if (more) $('shelf').append(...cards); else $('shelf').replaceChildren(...cards);
     $('more').hidden = !r.more;
-    $('fhint').textContent = r.films.length || more ? (S?.me ? 'Tocca una locandina per dire che vuoi vedere quel film. Toccala di nuovo per toglierlo.' : 'Per scegliere i film scrivi /scegli al bot e apri il tuo link personale.')
+    $('fhint').textContent = r.films.length || more ? (S?.me ? 'Tocca una locandina per dire che vuoi vedere quel film. Toccala di nuovo per toglierlo.' : 'Tocca una locandina per dire che vuoi vedere quel film: la prima volta ti chiedo di collegare questo dispositivo.')
       : q ? (tab === 'popolari' ? 'Nessun film trovato.' : 'Nessun film trovato qui. Prova a cercarlo in Popolari: la ricerca guarda tra tutti i film.')
         : tab === 'miei' ? 'Non hai ancora scelto nessun film. Apri Popolari e tocca quelli che vuoi vedere.' : 'Il catalogo del gruppo è vuoto. Apri Popolari e scegli i primi film.';
   } catch (e) { if (my === fseq) $('fhint').textContent = e.message; }
 }
 function card(f) {
-  const c = el('button', { class: 'film', 'aria-pressed': String(!!f.mine), disabled: !S?.me, onclick: async () => {
+  const c = el('button', { class: 'film', 'aria-pressed': String(!!f.mine), onclick: async () => {
+    if (!S?.me) return openLink(f.id);
     const on = !f.mine; paint(c, { ...f, mine: on });
     try { f = (await api('wish', { film: f.id, on })).film; } catch (e) { toast(e.message); }
     paint(c, f);
@@ -289,7 +293,7 @@ function card(f) {
 function paint(c, f) {
   c.setAttribute('aria-pressed', String(!!f.mine));
   const facts = [f.runtime && `${f.runtime} min`, f.director && `Regia: ${f.director}`, [f.actor1, f.actor2].filter(Boolean).join(', ')].filter(Boolean);
-  c.replaceChildren(el('span', { class: 'p' }, poster(f, 'w342') || el('span', {}, f.title), S?.me && el('span', { class: 'w' }, f.mine ? '✓ Voglio vederlo' : '＋ Voglio vederlo')),
+  c.replaceChildren(el('span', { class: 'p' }, poster(f, 'w342') || el('span', {}, f.title), el('span', { class: 'w' }, f.mine ? '✓ Voglio vederlo' : '＋ Voglio vederlo')),
     el('b', {}, name(f)), ...facts.map((x) => el('span', { class: 'd' }, x)), f.n > 0 ? el('span', { class: 'c' }, f.n === 1 ? '1 persona interessata' : `${f.n} persone interessate`) : '');
 }
 for (const b of document.querySelectorAll('[data-tab]')) b.onclick = () => { tab = b.dataset.tab; loadFilms(); };
@@ -305,7 +309,7 @@ function drawSeen() {
   const s = A.stats;
   $('ytitle').textContent = `Il nostro ${A.year}`;
   $('year').replaceChildren(...A.years.map((y) => el('option', { value: y, selected: y === A.year }, String(y)))); $('year').closest('label').hidden = A.years.length < 2;
-  $('yhint').textContent = !s.nights ? 'Ancora nessuna serata conclusa. Dopo ogni serata qui trovate il film e i vostri voti.' : `${count(s.nights, 'serata', 'serate')}, circa ${count(s.hours, 'ora', 'ore')} insieme.${S?.me ? '' : ' Per votare apri il tuo link personale: scrivi /calendario al bot.'}`;
+  $('yhint').textContent = !s.nights ? 'Ancora nessuna serata conclusa. Dopo ogni serata qui trovate il film e i vostri voti.' : `${count(s.nights, 'serata', 'serate')}, circa ${count(s.hours, 'ora', 'ore')} insieme.${S?.me ? '' : ' Per votare collega questo dispositivo.'}`;
   const box = (t, l, f) => l.length > 0 && el('div', {}, el('h2', {}, t), el('ol', {}, l.map((x) => el('li', {}, el('span', {}, x.title || x.name), el('b', {}, f(x))))));
   $('stats').replaceChildren(...[box('I più amati', s.best, (x) => it(x.avg)), box('I meno amati', s.worst, (x) => it(x.avg)), box('Chi organizza di più', s.hosts, (x) => count(x.n, 'serata', 'serate')), box('I più presenti', s.regulars, (x) => count(x.hours, 'ora', 'ore'))].filter(Boolean));
   $('seen').replaceChildren(...A.parties.map((p) => el('article', { class: 'row' },
@@ -370,6 +374,41 @@ $('ifile').onchange = async (ev) => {
   } catch (e) { err($('dimp'), e.message); } finally { ev.target.disabled = false; ev.target.value = ''; }
 };
 
+// ---- Collegare un dispositivo: si conferma dal bot, la pagina aspetta e si aggiorna ----
+let link = null, linkT, wishAfter = null;
+try { link = JSON.parse(store.get('wp_login')); } catch { /* nessuna richiesta in corso */ }
+const alive = () => link && link.expires * 1000 > Date.now() + 5000;
+async function openLink(film = null) {
+  wishAfter = film; err($('dlink'));
+  if (!$('dlink').open) $('dlink').showModal();
+  try {
+    if (!alive()) { $('ltg').hidden = $('lcode').hidden = true; $('lwait').textContent = 'Preparo il codice…'; link = await api('login', {}); store.set('wp_login', JSON.stringify(link)); }
+    $('ltg').hidden = !link.telegram; if (link.telegram) $('ltg').href = link.telegram;
+    $('lcode').hidden = false; $('lcode').firstElementChild.textContent = `${link.telegram ? 'Oppure scrivi' : 'Scrivi'} al bot${link.discord ? ' su Discord' : ''}:`; $('lcode').lastElementChild.textContent = '/entra ' + link.code;
+    $('lwait').textContent = 'Aspetto la conferma. Poi torna qui: la pagina si aggiorna da sola.';
+    clearInterval(linkT); linkT = setInterval(checkLink, 2500);
+  } catch (e) { $('lwait').textContent = ''; err($('dlink'), e.message); }
+}
+let checking = false;
+async function checkLink() {
+  if (document.hidden || checking || !link || S?.me) return;
+  checking = true;
+  try {
+    const r = await api('login/check', { secret: link.secret });
+    if (r.expired) { link = null; store.set('wp_login', ''); if ($('dlink').open) await openLink(wishAfter); }
+    if (r.token) {
+      token = r.token; store.set('wp_token', token); link = null; store.set('wp_login', ''); clearInterval(linkT);
+      const film = wishAfter; wishAfter = null; $('dlink').close();
+      if (film) await api('wish', { film, on: true }).catch(() => {});
+      await start(); toast(`Dispositivo collegato: ciao ${S.me.name}!`);
+    }
+  } catch { /* si riprova al giro dopo */ } finally { checking = false; }
+}
+$('dlink').addEventListener('close', () => clearInterval(linkT));
+document.addEventListener('visibilitychange', () => { if (alive()) checkLink(); });
+for (const b of document.querySelectorAll('[data-link]')) b.onclick = () => openLink();
+$('leave').onclick = () => { if (!confirm('Scollegare questo dispositivo? I tuoi film e le tue risposte restano salvati.')) return; token = ''; store.set('wp_token', ''); start(); };
+
 // ---- Avvio ----
 function route() {
   const m = location.hash.match(/^#(film|io)=([0-9a-f]{40})$/);
@@ -387,11 +426,12 @@ function route() {
   if (location.hash === '#calendario') scrollTo(0, 0);
 }
 async function start() {
-  try { S = await api('state'); } catch (e) { $('banner').hidden = false; $('banner').textContent = e.message; return; }
+  try { S = await api('state'); } catch (e) { $('banner').hidden = false; bannerText(e.message); return; }
   const id = +new URLSearchParams(location.search).get('serata');
   const p = all().find((x) => x.id === id) || S.parties.find((x) => !x.off && x.ends > S.now);
   sel ??= p?.id ?? null; month ||= (p?.date || S.today).slice(0, 7);
   draw(); route(); drawTop();
+  if (!S.me && alive()) checkLink();
 }
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && S && !document.querySelector('dialog[open]')) { try { S = await api('state'); draw(); } catch { /* resta quanto già mostrato */ } } });

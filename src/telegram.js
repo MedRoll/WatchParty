@@ -8,6 +8,7 @@ import { cancelText, createdText, linkNickname, pollText } from './discord.js';
 import { tg } from './net.js';
 import { openPoll, parseOptions, vote } from './polls.js';
 import { rankingText, rate, rateTg } from './archive.js';
+import { approveLogin } from './login.js';
 
 export const TG_COMMANDS = [
   ['serata', 'Organizza una serata: /serata Alien domani 21:30'],
@@ -16,6 +17,7 @@ export const TG_COMMANDS = [
   ['aggiungi', 'Aggiungi un film: titolo o link'],
   ['scegli', 'Scegli i film toccando le locandine'],
   ['calendario', 'Apri il calendario'],
+  ['entra', 'Collega un telefono o un PC al sito: /entra 123456'],
   ['letterboxd', 'Collega il profilo: /letterboxd nickname'],
   ['sposta', 'Cambia giorno o ora: /sposta domani 21:15'],
   ['annulla', 'Annulla una tua serata'],
@@ -110,6 +112,7 @@ function personalLink(app, person, priv, where) {
 async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
   switch (cmd) {
     case 'start':
+      if (/^entra\d{6}$/.test(arg)) return reply(`Vuoi collegare a te il dispositivo che mostra il codice <b>${arg.slice(5)}</b>?\n\nConferma solo se l'hai chiesto tu: da quel dispositivo si potrà rispondere e creare serate a tuo nome.`, [[btn('Sì, sono io', `e:${arg.slice(5)}:${uid}`)]]);
       if (arg === 'film') return onCommand(app, { cmd: 'scegli', arg: '', person, reply, priv, uid });
       if (arg === 'io') return onCommand(app, { cmd: 'calendario', arg: '', person, reply, priv, uid });
       return reply(`Ciao ${html(person.name)}! Da qui organizzi le serate film del gruppo.\n\n1. Collega Letterboxd: /letterboxd nickname\n2. Scegli i film che vuoi vedere: /scegli\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
@@ -129,6 +132,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     case 'aggiungi': return addFlow(app, arg, uid, person, reply);
     case 'scegli': return reply(priv ? 'Tocca le locandine dei film che vuoi vedere. Il link è personale: non condividerlo.' : 'Ti apro la tua pagina in privato:', personalLink(app, person, priv, 'film'));
     case 'calendario': return reply(priv ? 'Dal tuo calendario rispondi alle serate e ne crei di nuove. Il link è personale: non condividerlo.' : `Il calendario del gruppo: ${app.base}`, personalLink(app, person, priv, 'io'));
+    case 'entra': return reply(html(await approveLogin(app, arg, person)));
     case 'letterboxd': {
       const t = await linkNickname(app, person, cleanNick(arg), 'tg');
       const me = await app.one(`SELECT p.* FROM accounts a JOIN people p ON p.id=a.person_id WHERE a.platform='tg' AND a.pid=?`, String(uid));
@@ -233,6 +237,7 @@ async function onButton(app, cb) {
       return await show(v.text, v.kb);
     }
     if (kind === 'p') { const v = await filmPage(app, Math.max(0, +a[0]), a.slice(1).join(':')); await toast(); return await show(v.text, v.kb); }
+    if (kind === 'e') { own(a[1]); const t = await approveLogin(app, a[0], person); await toast(); return await show(html(t)); }
     if (kind === 'a') { own(a[1]); const r = await setWish(app, person, +a[0], true); await toast(); return await show(wishText(r)); }
     if (kind === 's') {
       own(a[3]); await toast();

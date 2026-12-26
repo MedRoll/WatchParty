@@ -17,6 +17,7 @@
 - Serie a puntate: la serata successiva nasce da sola con l'episodio giusto; si salta una volta o si ferma tutto.
 - Le reazioni Discord positive valgono "Mi interessa"; i pulsanti hanno la precedenza.
 - Dopo la serata: voto da 1 a 5, pagina Visti e classifica dell'anno.
+- Ogni dispositivo si collega da solo al sito con una conferma sul bot (codice di 6 cifre, 15 minuti); da ospiti si vedono anche i film popolari.
 - Gli orari sono sempre indicati come indicativi.
 - Non richiesti per ora: scelta della stanza, piattaforme di streaming, scelta casuale del film.
 - Grafica "Manifesto": tema Notte di base, Giallo a scelta con un pulsante.
@@ -38,6 +39,7 @@
 | src/posts.js | proposte dal forum Discord, reazioni |
 | src/polls.js | votazione della data |
 | src/series.js | serate a puntate |
+| src/login.js | collegamento dei dispositivi |
 | src/archive.js | voti, archivio, classifica |
 | src/web.js, src/setup.js | API del sito, calendario .ics, configurazione |
 | public/ | sito |

@@ -12,7 +12,7 @@ after(() => w.mf.dispose());
 test('configurazione: password, webhook, comandi', async () => {
   assert.equal((await w.post('/api/setup', { key: 'sbagliata' })).status, 401);
   assert.ok(last(w.calls, 'setWebhook').body.url === 'https://wp.test/telegram');
-  assert.equal(last(w.calls, '/guilds/70000/commands').body.length, 12);
+  assert.equal(last(w.calls, '/guilds/70000/commands').body.length, 13);
   const kv = Object.fromEntries((await w.db.prepare('SELECT * FROM kv').all()).results.map((r) => [r.k, r.v]));
   assert.equal(kv.tg_chat, '-500'); assert.equal(kv.tg_code, '');
 });
@@ -161,7 +161,7 @@ test('importazione: film trovati, omonimi, non trovati, ripetizione', async () =
   assert.deepEqual(r.failed, ['Film Inesistente']);
   const mine = await w.api('films?tab=miei', t);
   assert.deepEqual(mine.films.map((f) => f.title).sort(), ['Matrix', 'Parasite']); assert.ok(mine.films.every((f) => f.runtime));
-  assert.equal((await w.api('films?tab=popolari')).status, 400);
+  assert.equal((await w.api('films?tab=popolari')).status, 200, 'si vedono anche da ospite');
 });
 
 test('TMDB non risponde: messaggio chiaro, nessuna serata a metà', async () => {
@@ -231,7 +231,7 @@ test('aggiornamento: il database già in uso conserva le serate', async () => {
     const old = SCHEMA.map((x) => x.replace(/, tbd INTEGER DEFAULT 0, dc_chan[^)]*checked INTEGER DEFAULT 0/, '').replace(', src TEXT', '')); assert.notDeepEqual(old, SCHEMA);
     await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
     const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
-    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '5');
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '6');
   } finally { await w2.mf.dispose(); }
 });
 
@@ -425,3 +425,40 @@ test('voti, archivio e classifica', w2do('80000', async (w2) => {
 test('il calendario avvisa che gli orari sono indicativi', async () => {
   assert.match((await (await w.mf.dispatchFetch(w.base + '/calendario.ics')).text()).replace(/\r\n /g, ''), /DESCRIPTION:Gli orari sono indicativi e possono subire variazioni/);
 });
+
+test('un dispositivo si collega con la conferma dal bot', w2do('80000', async (w2) => {
+  // da ospite si vedono i film popolari e la ricerca, ma non si segna nulla
+  const pop = await w2.api('films?tab=popolari'); assert.equal(pop.status, 200); assert.ok(pop.films.length > 0); assert.ok(pop.films.every((f) => !f.mine));
+  assert.ok((await w2.api('films?tab=popolari&q=matrix')).films.length > 0);
+  assert.match((await w2.api('wish', null, { film: 348, on: true })).error, /collega/);
+  // Telegram: il link chiede conferma, solo il pulsante collega
+  await w2.tgMsg(3, '/serate');
+  await w2.tgMsg(3, '/aggiungi https://www.themoviedb.org/movie/348');
+  const a = await w2.api('login', null, {}); assert.match(a.code, /^\d{6}$/); assert.equal(a.telegram, `https://t.me/${(await row1(w2, "SELECT v FROM kv WHERE k='tg_bot'")).v}?start=entra${a.code}`);
+  const check = (l) => w2.api('login/check', null, { secret: l.secret });
+  const c = await w2.since(() => w2.tgMsg(3, '/start entra' + a.code, true));
+  const m = last(c, 'sendMessage').body; assert.ok(m.text.includes(a.code)); assert.equal((await check(a)).waiting, true);
+  await w2.tgPress(3, m.reply_markup.inline_keyboard[0][0].callback_data, true);
+  const got = await check(a); assert.equal(got.token, await w2.token('tg', 3));
+  assert.deepEqual((await w2.api('films?tab=miei', got.token)).films.map((f) => f.id), [348]);
+  // un altro non può prendersi un codice già usato
+  assert.match(last(await w2.since(() => w2.tgMsg(4, '/entra ' + a.code)), 'sendMessage').body.text, /non è valido/); assert.equal((await check(a)).token, got.token);
+  // Discord: si scrive il codice
+  const b = await w2.api('login', null, {}); assert.match((await w2.cmd(10, 'entra', { codice: b.code.slice(0, 3) + ' ' + b.code.slice(3) })).data.content, /Fatto/); assert.equal((await check(b)).token, await w2.token('dc', 10));
+  // scaduto o inventato
+  const d = await w2.api('login', null, {}); await w2.db.prepare('UPDATE logins SET expires=1').run(); assert.equal((await check(d)).expired, true); assert.match((await w2.cmd(10, 'entra', { codice: d.code })).data.content, /non è valido/);
+  assert.equal((await w2.api('login/check', null, {})).expired, true);
+}));
+
+test('unendo i due account, i dispositivi già collegati restano collegati', w2do('80000', async (w2) => {
+  await w2.cmd(10, 'aggiungi', { film: 'id:348' }); await w2.tgMsg(2, '/serate'); const old = await w2.token('tg', 2);
+  await w2.cmd(10, 'letterboxd', { nickname: 'mario' }); await w2.tgMsg(2, '/letterboxd mario', true);
+  assert.notEqual(await w2.token('tg', 2), old);
+  assert.deepEqual((await w2.api('films?tab=miei', old)).films.map((f) => f.id), [348]);
+}));
+
+test('dopo un aggiornamento i comandi nuovi si registrano da soli, una volta', w2do('80000', async (w2) => {
+  await w2.db.prepare("DELETE FROM kv WHERE k='cmds'").run();
+  const c = await w2.since(() => w2.tick()); assert.ok(last(c, '/commands').body.some((x) => x.name === 'entra')); assert.ok(last(c, 'setMyCommands'));
+  assert.ok(!last(await w2.since(() => w2.tick()), '/commands'));
+}));

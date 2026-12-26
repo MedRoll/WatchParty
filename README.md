@@ -52,12 +52,19 @@ Se il gruppo Telegram è numeroso, rendi il bot amministratore: riconosce i memb
 | `/aggiungi` | Aggiunge un film, da titolo o link (Letterboxd, IMDb, TMDB) |
 | `/scegli` | Apre la pagina con le locandine |
 | `/calendario` | Apre il calendario |
+| `/entra` | Collega al sito un telefono o un PC, col codice mostrato dalla pagina |
 | `/letterboxd` | Collega il profilo col solo nickname |
 | `/sposta` | Cambia giorno, ora o entrambi. Su Telegram anche `/sposta 21:15` o `/sposta domani 21:15` |
 | `/vota` | Fa votare la data. Su Telegram: `/vota Alien venerdì 21:30, sabato 21:00, domenica` |
 | `/serie` | Una serata a puntate che si ripete (su Telegram si crea dal sito) |
 | `/classifica` | Il vostro anno: film più amati, chi organizza, ore insieme |
 | `/annulla` | Annulla una serata. Come `/sposta`, è per chi l'ha creata e per gli amministratori |
+
+## Telefono e PC insieme
+
+Chi apre il sito senza link personale vede programma, film e classifica come ospite. Per usarlo a proprio nome tocca "Collega questo dispositivo" e conferma su Telegram, oppure scrive al bot `/entra` seguito dal codice. Si fa una volta per ogni browser: quello interno di Telegram e Chrome contano come due. I film scelti sono gli stessi su tutti i dispositivi collegati alla stessa persona.
+
+Discord e Telegram partono come due persone separate: per unirle scrivi `/letterboxd` con lo stesso nickname su entrambi.
 
 ## Votazione della data
 
@@ -108,7 +115,7 @@ Cuori, spunte, pollici in su e simili sul post di una serata valgono come "Mi in
 
 ## Da sapere
 
-- Il calendario è visibile a chiunque abbia l'indirizzo, senza i nomi dei partecipanti. I nomi si vedono solo dal link personale.
+- Il calendario è visibile a chiunque abbia l'indirizzo, senza i nomi dei partecipanti. I nomi si vedono solo dai dispositivi collegati.
 - Il link personale vale come una chiave: non va condiviso.
 - Il bot Discord risulta "offline" nell'elenco dei membri: è normale, risponde lo stesso.
 

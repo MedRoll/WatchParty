@@ -17,6 +17,9 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS options(id INTEGER PRIMARY KEY, party_id INTEGER NOT NULL, starts INTEGER NOT NULL, tbd INTEGER DEFAULT 0, UNIQUE(party_id,starts))`,
   `CREATE TABLE IF NOT EXISTS votes(option_id INTEGER, person_id INTEGER, PRIMARY KEY(option_id,person_id)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS ratings(party_id INTEGER, person_id INTEGER, stars INTEGER NOT NULL, PRIMARY KEY(party_id,person_id)) WITHOUT ROWID`,
+  // Dispositivi in attesa di conferma, e link personali di account poi uniti
+  `CREATE TABLE IF NOT EXISTS logins(code TEXT PRIMARY KEY, secret TEXT UNIQUE NOT NULL, person_id INTEGER, expires INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS old_tokens(token TEXT PRIMARY KEY, person_id INTEGER NOT NULL)`,
   // Post scritti a mano nel forum Discord, già visti dal bot
   `CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY, party_id INTEGER, checked INTEGER DEFAULT 0, said TEXT)`,
   `CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY, person_id INTEGER, title TEXT, year INTEGER, failed INTEGER DEFAULT 0, UNIQUE(person_id,title,year))`,
@@ -31,11 +34,11 @@ let schemaOk = false;
 export async function ensureSchema(env) {
   if (schemaOk) return;
   const row = await env.DB.prepare(`SELECT v FROM kv WHERE k='schema'`).first().catch(() => null);
-  if (row?.v !== '5') {
+  if (row?.v !== '6') {
     if (row) for (const [table, cols] of Object.entries(ADDED)) for (const col of cols) {
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
     }
-    await env.DB.batch([...SCHEMA, `INSERT INTO kv VALUES('schema','5') ON CONFLICT(k) DO UPDATE SET v='5'`].map((s) => env.DB.prepare(s)));
+    await env.DB.batch([...SCHEMA, `INSERT INTO kv VALUES('schema','6') ON CONFLICT(k) DO UPDATE SET v='6'`].map((s) => env.DB.prepare(s)));
   }
   schemaOk = true;
 }
@@ -104,7 +107,7 @@ export async function peopleFor(app, users) {
 }
 
 export const personByToken = (app, token) => token ? app.one(
-  `SELECT p.*, COALESCE((SELECT MAX(admin) FROM accounts WHERE person_id=p.id),0) admin FROM people p WHERE token=?`, token) : null;
+  `SELECT p.*, COALESCE((SELECT MAX(admin) FROM accounts WHERE person_id=p.id),0) admin FROM people p WHERE p.token=?1 OR p.id=(SELECT person_id FROM old_tokens WHERE token=?1)`, token) : null;
 
 /** Associa il nickname; se la stessa persona usa anche l'altra piattaforma, unisce i due account. */
 export async function setNickname(app, person, nick, platform) {
@@ -130,6 +133,10 @@ export async function setNickname(app, person, nick, platform) {
     app.q(`UPDATE parties SET host=? WHERE host=?`, b, a),
     app.q(`UPDATE accounts SET person_id=? WHERE person_id=?`, b, a),
     app.q(`UPDATE people SET lb_checked=0, lb_error=NULL WHERE id=?`, b),
+    app.q(`UPDATE logins SET person_id=? WHERE person_id=?`, b, a),
+    // I dispositivi già collegati col vecchio link restano collegati
+    app.q(`UPDATE old_tokens SET person_id=? WHERE person_id=?`, b, a),
+    app.q(`INSERT OR IGNORE INTO old_tokens(token,person_id) SELECT token, ? FROM people WHERE id=?`, b, a),
     app.q(`DELETE FROM people WHERE id=?`, a),
   ]);
   return { merged: true, id: b, token: other.token };

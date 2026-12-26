@@ -7,6 +7,7 @@ import { answer, cancelParty, createParty, dayChoices, dcCard, editable, movePar
 import { dc } from './net.js';
 import { openPoll, parseOptions, vote } from './polls.js';
 import { rankingText, rate, rateDc } from './archive.js';
+import { approveLogin } from './login.js';
 
 const S = 3; // opzione di testo
 const film = { type: S, name: 'film', description: 'Titolo, oppure link di Letterboxd, IMDb o TMDB', required: true, autocomplete: true };
@@ -20,6 +21,7 @@ export const COMMANDS = [
   { name: 'aggiungi', description: 'Aggiungi un film a quelli che vuoi vedere', options: [film] },
   { name: 'scegli', description: 'Apri la pagina dove scegli i film toccando le locandine' },
   { name: 'calendario', description: 'Apri il calendario delle serate' },
+  { name: 'entra', description: 'Collega al sito un telefono o un PC, col codice che vedi sulla pagina', options: [{ type: S, name: 'codice', description: 'Il codice di 6 cifre', required: true, max_length: 10 }] },
   { name: 'letterboxd', description: 'Collega il tuo profilo Letterboxd (solo nickname)', options: [{ type: S, name: 'nickname', description: 'Il tuo nickname su Letterboxd', required: true }] },
   { name: 'sposta', description: 'Cambia giorno o ora di una tua serata: quello che lasci vuoto resta uguale', options: [serata, { ...giorno, required: false }, { ...ora, description: 'Per esempio 21:30, oppure "Ora da decidere"' }] },
   { name: 'annulla', description: 'Annulla una tua serata', options: [serata, { type: 5, name: 'tutta_la_serie', description: 'Per le serie a puntate: ferma anche le prossime' }] },
@@ -165,6 +167,7 @@ async function command(app, i, person) {
     });
     case 'scegli': return say('Questo link è personale: non condividerlo.', linkBtn('Scegli i film', `${app.base}/#film=${person.token}`));
     case 'calendario': return say('Questo link è personale: con il tuo rispondi alle serate e ne crei di nuove.', linkBtn('Apri il calendario', `${app.base}/#io=${person.token}`));
+    case 'entra': return say(md(await approveLogin(app, o.codice, person)));
     case 'letterboxd': {
       const nick = cleanNick(o.nickname);
       return later(app, i, async () => ({ content: await linkNickname(app, person, nick, 'dc') + `\nOra scegli i film che vuoi vedere:`, ...linkBtn('Scegli i film', `${app.base}/#film=${(await person4(app, i)).token}`) }));
