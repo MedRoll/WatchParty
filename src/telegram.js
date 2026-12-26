@@ -1,9 +1,9 @@
 import { UserError, html, cut, plural, safeEqual } from './util.js';
-import { dayShort, local, whenText, parseWhen, validDate } from './time.js';
+import { TBD, dayShort, local, parseWhen, validDate } from './time.js';
 import { personFor, logError, setCfg } from './db.js';
 import { catalog, filmFacts, filmName, getFilm, resolveFilm, setWish } from './films.js';
 import { cleanNick } from './letterboxd.js';
-import { adoptTgCard, answer, cancelParty, createParty, dayChoices, editable, loadParty, moveParty, refreshCards, TIMES, upcoming } from './parties.js';
+import { adoptTgCard, answer, cancelParty, createParty, dayChoices, editable, loadParty, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
 import { createdText, linkNickname } from './discord.js';
 import { tg } from './net.js';
 
@@ -15,15 +15,16 @@ export const TG_COMMANDS = [
   ['scegli', 'Scegli i film toccando le locandine'],
   ['calendario', 'Apri il calendario'],
   ['letterboxd', 'Collega il profilo: /letterboxd nickname'],
-  ['sposta', 'Cambia data a una tua serata'],
+  ['sposta', 'Cambia giorno o ora: /sposta domani 21:15'],
   ['annulla', 'Annulla una tua serata'],
 ].map(([command, description]) => ({ command, description }));
 
 const btn = (text, callback_data) => ({ text: cut(text, 60), callback_data });
 const rowsOf = (list, n) => list.reduce((a, x, i) => (i % n ? a[a.length - 1].push(x) : a.push([x]), a), []);
-const compact = (d, t) => `${d ? d.replace(/-/g, '') : '-'}:${t ? t.replace(':', '') : '-'}`;
+// Nei pulsanti: '-' da chiedere, '=' resta com'è, 'x' ora da decidere
+const compact = (d, t) => `${d ? d.replace(/-/g, '') : '-'}:${t === TBD ? 'x' : t ? t.replace(':', '') : '-'}`;
 const expandDate = (d) => (/^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : null);
-const expandTime = (t) => (/^\d{4}$/.test(t) ? `${t.slice(0, 2)}:${t.slice(2)}` : null);
+const expandTime = (t) => (t === 'x' ? TBD : /^\d{4}$/.test(t) ? `${t.slice(0, 2)}:${t.slice(2)}` : null);
 
 export function handleTelegram(app, req, update) {
   if (!app.cfg.tg_secret || !safeEqual(req.headers.get('x-telegram-bot-api-secret-token') || '', app.cfg.tg_secret)) return new Response('no', { status: 401 });
@@ -117,7 +118,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     }
     case 'serate': {
       const list = await upcoming(app, 10);
-      return reply(list.length ? '<b>Prossime serate</b>\n\n' + list.map((p) => `<b>${html(p.title)}</b>\n${whenText(p.starts, app.now, app.tz)}`).join('\n\n') : 'Nessuna serata in programma. Creane una con /serata', personalLink(app, person, priv, 'io'));
+      return reply(list.length ? '<b>Prossime serate</b>\n\n' + list.map((p) => `<b>${html(p.title)}</b>\n${when(app, p)}`).join('\n\n') : 'Nessuna serata in programma. Creane una con /serata', personalLink(app, person, priv, 'io'));
     }
     case 'film': { const v = await filmPage(app, 0, arg); return reply(v.text, v.kb); }
     case 'aggiungi': return addFlow(app, arg, uid, person, reply);
@@ -131,7 +132,13 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     case 'annulla': case 'sposta': {
       const list = await editable(app, person);
       if (!list.length) return reply('Non hai serate da modificare. Può farlo solo chi le ha create o un amministratore.');
-      return reply(cmd === 'annulla' ? 'Quale serata annullo?' : 'Quale serata sposto?', list.slice(0, 10).map((p) => [btn(`${p.title}, ${dayShort(local(p.starts, app.tz).date)}`, cmd === 'annulla' ? `x:${p.id}:${uid}` : `m:${p.id}:-:-:${uid}`)]));
+      let to = '-:-';
+      if (cmd === 'sposta' && arg) {
+        const w = parseWhen(arg, app.now, app.tz);
+        if (w.rest) throw new UserError('Non capisco la nuova data. Scrivi per esempio: /sposta domani 21:15, oppure solo /sposta 21:15');
+        to = compact(w.date, w.time).replace(/-/g, '=');
+      }
+      return reply(cmd === 'annulla' ? 'Quale serata annullo?' : 'Quale serata sposto?', list.slice(0, 10).map((p) => [btn(`${p.title}, ${dayShort(local(p.starts, app.tz).date)}`, cmd === 'annulla' ? `x:${p.id}:${uid}` : `m:${p.id}:${to}:${uid}`)]));
     }
     default: if (priv) return reply('Non conosco questo comando. Prova /serata, /serate, /film, /scegli o /calendario');
   }
@@ -149,7 +156,7 @@ function wishText(r) {
 }
 
 const dayKb = (app, make) => rowsOf(dayChoices(app, 12).map((d, i) => btn(i === 0 ? 'Oggi' : i === 1 ? 'Domani' : dayShort(d), make(d))), 3);
-const timeKb = (make) => rowsOf(TIMES.map((t) => btn(t, make(t))), 3);
+const timeKb = (make) => [...rowsOf(TIMES.map((t) => btn(t, make(t))), 3), [btn('Ora da decidere', make(TBD))]];
 
 /** Chiede solo quello che manca (giorno, ora), poi crea la serata. */
 async function partyStep(app, { film, date, time, uid, person, show }) {
@@ -210,7 +217,7 @@ async function onButton(app, cb) {
       own(a[1]);
       if (kind === 'x') {
         const p = await loadParty(app, +a[0]); await toast();
-        return await show(`Annullo <b>${html(p.title)}</b>, ${whenText(p.starts, app.now, app.tz)}? Avviserò il gruppo.`, [[btn('Sì, annulla la serata', `y:${p.id}:${a[1]}`)]]);
+        return await show(`Annullo <b>${html(p.title)}</b>, ${when(app, p)}? Avviserò il gruppo.`, [[btn('Sì, annulla la serata', `y:${p.id}:${a[1]}`)]]);
       }
       await toast(); const p = await cancelParty(app, +a[0], person);
       return await show(`Annullata: ${html(p.title)}.`);
@@ -218,10 +225,11 @@ async function onButton(app, cb) {
     if (kind === 'm') {
       own(a[3]); await toast();
       const id = +a[0], date = expandDate(a[1]), time = expandTime(a[2]), p = await loadParty(app, id);
-      if (!date || !validDate(date)) return await show(`<b>${html(p.title)}</b>\nIn che giorno la sposto?`, dayKb(app, (d) => `m:${id}:${compact(d)}:${a[3]}`));
-      if (!time) return await show(`<b>${html(p.title)}</b>\nA che ora?`, timeKb((t) => `m:${id}:${compact(date, t)}:${a[3]}`));
-      const n = await moveParty(app, id, date, time, person);
-      return await show(`Spostata: ${html(n.title)} ora è ${whenText(n.starts, app.now, app.tz)}.`);
+      const title = `<b>${html(p.title)}</b>, ${when(app, p)}`;
+      if (a[1] !== '=' && !validDate(date)) return await show(`${title}\nIn che giorno?`, [[btn('Stesso giorno', `m:${id}:=:-:${a[3]}`)], ...dayKb(app, (d) => `m:${id}:${compact(d)}:${a[3]}`)]);
+      if (a[2] !== '=' && !time) return await show(`${title}\nA che ora? Per un orario diverso: <code>/sposta 21:15</code>`, [...(a[1] === '=' || p.tbd ? [] : [[btn('Stessa ora', `m:${id}:${a[1]}:=:${a[3]}`)]]), ...timeKb((t) => `m:${id}:${a[1]}:${compact(null, t).split(':')[1]}:${a[3]}`)]);
+      const n = await moveParty(app, id, { date, time }, person);
+      return await show(`Fatto: <b>${html(n.title)}</b> ora è ${when(app, n)}. Ho avvisato il gruppo.`);
     }
     return await toast('Questo pulsante non è più valido.');
   } catch (e) {

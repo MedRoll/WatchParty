@@ -38,7 +38,7 @@ const fmt = (s, o) => new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', ...o }
 const plus = (s, n) => new Date(D(s).getTime() + n * 864e5).toISOString().slice(0, 10);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 function dayName(d) {
-  if (d === S.today) return S.parties.some((p) => p.date === d && p.time >= '18:00') ? 'Stasera' : 'Oggi';
+  if (d === S.today) return S.parties.some((p) => p.date === d && !p.off && p.time >= '18:00') ? 'Stasera' : 'Oggi';
   return d === plus(S.today, 1) ? 'Domani' : cap(fmt(d, { weekday: 'long' }));
 }
 const live = (d) => S.parties.filter((p) => p.date === d);
@@ -63,10 +63,10 @@ function drawMonth() {
     cells.push(el('button', {
       class: ['day', out && 'out', p && 'has', d < S.today && 'past', d === S.today && 'today'].filter(Boolean).join(' '),
       tabindex: out ? -1 : null, 'aria-pressed': String(d === day),
-      'aria-label': fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }) + (ps.length ? ': ' + ps.map((x) => `${x.title}, ore ${x.time}`).join('; ') : ''),
+      'aria-label': fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }) + (ps.length ? ': ' + ps.map((x) => `${x.title}, ${x.tbd ? 'ora da decidere' : 'ore ' + x.time}`).join('; ') : ''),
       onclick: () => pickDay(d, true),
     }, p && (poster(p.film, 'w185') || el('span', { class: 't' }, p.title)), el('span', { class: 'n' }, String(+d.slice(8))),
-    p && el('span', { class: 'h' }, p.time + (ps.length > 1 ? ` +${ps.length - 1}` : ''))));
+    p && el('span', { class: 'h' }, (p.time || 'ora ?') + (ps.length > 1 ? ` +${ps.length - 1}` : ''))));
   }
   $('grid').replaceChildren(...cells);
 }
@@ -76,7 +76,7 @@ function pickDay(d, scroll) {
 }
 function drawNight() {
   const ps = live(day), box = $('night'), date = fmt(day, { day: 'numeric', month: 'long' });
-  const head = el('h1', {}, el('small', {}, cap(fmt(day, { weekday: 'long' })) + ' ' + date), ps.length ? `${dayName(day)} alle ${ps[0].time}` : dayName(day));
+  const head = el('h1', {}, el('small', {}, cap(fmt(day, { weekday: 'long' })) + ' ' + date), ps.length && ps[0].time ? `${dayName(day)} alle ${ps[0].time}` : ps.length ? `${dayName(day)}, ora da decidere` : dayName(day));
   if (!ps.length) {
     const can = S.me && day >= S.today, next = S.parties.find((p) => p.date > day && !p.off && p.starts > S.now);
     return box.replaceChildren(head, el('div', { class: 'empty' },
@@ -91,13 +91,13 @@ function show(p, many) {
   const row = (k, v) => v && [el('dt', {}, k), el('dd', {}, v)];
   const line = (label, n, names) => n > 0 && el('p', { class: 'who' }, el('b', {}, `${label} (${n})`), names ? ' ' + names.join(', ') : '');
   return el('article', { class: 'show' + (f?.poster ? '' : ' nop') + (p.off ? ' off' : '') }, poster(f, 'w342'), el('div', {},
-    many && el('p', { class: 'at' }, 'Ore ' + p.time), el('h2', {}, p.title), p.off && el('p', { class: 'at' }, 'Serata annullata'),
+    many && el('p', { class: 'at' }, p.tbd ? 'Ora da decidere' : 'Ore ' + p.time), el('h2', {}, p.title), p.off && el('p', { class: 'at' }, 'Serata annullata'),
     f && el('dl', { class: 'facts' }, row('Durata', f.runtime ? `${f.runtime} min` : 'n.d.'), row('Regia', f.director || 'n.d.'), row('Con', [f.actor1, f.actor2].filter(Boolean).join(', ') || 'n.d.'), row('Organizza', p.host)),
     p.note && el('p', {}, p.note),
     !p.off && !over && S.me && el('div', { class: 'rsvp', role: 'group', 'aria-label': 'La tua risposta' }, [['yes', 'Ci sono'], ['maybe', 'Forse'], ['no', 'No']].map(([k, t]) =>
       el('button', { class: 'btn', 'aria-pressed': String(p.mine === k), onclick: () => act(() => api('rsvp', { party: p.id, answer: k })) }, t))),
     !p.off && line('Presenti', p.count.yes, p.names?.yes), !p.off && line('Forse', p.count.maybe, p.names?.maybe),
-    p.edit && el('div', { class: 'own' }, el('button', { class: 'link', onclick: () => openMove(p) }, 'Sposta'), el('button', { class: 'link', onclick: () => openCancel(p) }, 'Annulla'))));
+    p.edit && el('div', { class: 'own' }, el('button', { class: 'link', onclick: () => openMove(p) }, p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta'), el('button', { class: 'link', onclick: () => openCancel(p) }, 'Annulla'))));
 }
 async function act(fn) { try { S = await fn(); draw(); } catch (e) { toast(e.message); } }
 
@@ -119,6 +119,7 @@ function submit(form, fn) {
 function openNew(film, d) {
   if (!S?.me) return toast('Per creare una serata scrivi /calendario al bot e apri il tuo link personale.');
   err($('dnew')); choose(film || null); $('fq').value = ''; $('fnote').value = ''; $('ftitle').value = '';
+  $('ftbd').checked = false; $('ftbd').onchange();
   $('fdate').min = S.today; $('fdate').value = d && d >= S.today ? d : day >= S.today ? day : S.today;
   $('dnew').showModal(); if (!film) findFilms();
 }
@@ -147,13 +148,14 @@ $('new').onclick = () => openNew();
 submit($('fnew'), async () => {
   if (picked === null) throw new Error('Scegli un film dall\'elenco.');
   if (picked === false && !$('ftitle').value.trim()) throw new Error('Scrivi un titolo per la serata.');
-  S = await api('party', { film: picked?.id, title: $('ftitle').value, date: $('fdate').value, time: $('ftime').value, note: $('fnote').value });
+  S = await api('party', { film: picked?.id, title: $('ftitle').value, date: $('fdate').value, time: $('ftime').value, tbd: $('ftbd').checked, note: $('fnote').value });
   location.hash = 'calendario'; pickDay($('fdate').value);
   toast(S.existed ? 'Questa serata era già in programma.' : !S.sent ? 'Serata creata, ma l\'annuncio non è partito.' : 'Serata creata: ho avvisato il gruppo.' + (S.near ? ` Quasi alla stessa ora c'è anche ${S.near}.` : ''));
 });
-function openMove(p) { target = p; err($('dmove')); $('mdate').min = S.today; $('mdate').value = p.date; $('mtime').value = p.time; $('dmove').showModal(); }
-submit($('fmove'), async () => { S = await api('move', { party: target.id, date: $('mdate').value, time: $('mtime').value }); pickDay($('mdate').value); toast('Serata spostata: ho avvisato il gruppo.'); });
-function openCancel(p) { target = p; err($('dcancel')); $('cwhat').textContent = `${p.title}, ${fmt(p.date, { weekday: 'long', day: 'numeric', month: 'long' })} alle ${p.time}. Il gruppo riceverà un avviso.`; $('dcancel').showModal(); }
+function openMove(p) { target = p; err($('dmove')); $('mdate').min = S.today; $('mdate').value = p.date; $('mtime').value = p.time || '21:30'; $('mtbd').checked = false; $('mtbd').onchange(); $('dmovet').textContent = p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta la serata'; $('dmove').showModal(); }
+for (const k of ['f', 'm']) $(k + 'tbd').onchange = () => { $(k + 'time').disabled = $(k + 'tbd').checked; };
+submit($('fmove'), async () => { S = await api('move', { party: target.id, date: $('mdate').value, time: $('mtime').value, tbd: $('mtbd').checked }); pickDay($('mdate').value); toast('Fatto: ho avvisato il gruppo.'); });
+function openCancel(p) { target = p; err($('dcancel')); $('cwhat').textContent = `${p.title}, ${fmt(p.date, { weekday: 'long', day: 'numeric', month: 'long' })}${p.tbd ? '' : ' alle ' + p.time}. Il gruppo riceverà un avviso.`; $('dcancel').showModal(); }
 submit($('fcancel'), async () => { S = await api('cancel', { party: target.id }); draw(); toast('Serata annullata: ho avvisato il gruppo.'); });
 
 const feed = location.host + '/calendario.ics';

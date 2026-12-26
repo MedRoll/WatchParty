@@ -1,6 +1,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeWorld, day } from './mondo.js';
+import { SCHEMA } from '../src/db.js';
 
 let w;
 const last = (calls, end) => calls.filter((c) => c.path.endsWith(end)).at(-1);
@@ -64,7 +65,7 @@ test('Telegram: percorso guidato film, giorno, ora', async () => {
   c = await w.since(() => w.tgPress(2, kb[1][0].callback_data));
   kb = last(c, 'editMessageText').body.reply_markup.inline_keyboard; assert.equal(kb[0][1].text, 'Domani');
   c = await w.since(() => w.tgPress(2, kb[1][1].callback_data));
-  kb = last(c, 'editMessageText').body.reply_markup.inline_keyboard;
+  kb = last(c, 'editMessageText').body.reply_markup.inline_keyboard; assert.equal(kb.at(-1)[0].text, 'Ora da decidere');
   for (const b of kb.flat()) assert.ok(Buffer.byteLength(b.callback_data) <= 64);
   c = await w.since(() => w.tgPress(2, kb[1][0].callback_data));
   assert.match(last(c, 'editMessageText').body.text, /Fatto: Aliens/);
@@ -168,4 +169,68 @@ test('TMDB non risponde: messaggio chiaro, nessuna serata a metà', async () => 
   const c = await w.since(() => w.tgMsg(3, '/serata Matrix domani 21:30')); w.down.clear();
   assert.match(last(c, 'sendMessage').body.text, /archivio dei film non risponde/);
   assert.equal(await count('SELECT COUNT(*) n FROM parties'), n);
+});
+
+test('ora da decidere: creata, ricordata al mattino, poi fissata', async () => {
+  const w2 = await makeWorld();
+  try {
+    await w2.setup();
+    let c = await w2.since(() => w2.cmd(10, 'serata', { film: 'id:348', giorno: day(2) }));
+    assert.match(last(c, 'sendPhoto').body.caption, /ora da decidere/); assert.match(last(c, '/channels/80000/messages').body.embeds[0].description, /ora da decidere/);
+    assert.doesNotMatch(JSON.stringify(c.map((x) => x.body)), /23:59|<t:/); assert.ok(!last(c, '/scheduled-events'), 'nessun evento Discord con un orario finto');
+    assert.match(last(c, '@original').body.content, /\/sposta/);
+    const t = await w2.token('dc', 10); let s = await w2.api('state', t);
+    assert.deepEqual([s.parties[0].tbd, s.parties[0].time, s.parties[0].date], [true, null, day(2)]);
+    let ics = await (await w2.mf.dispatchFetch(w2.base + '/calendario.ics')).text();
+    assert.match(ics, new RegExp('DTSTART;VALUE=DATE:' + day(2).replace(/-/g, ''))); assert.doesNotMatch(ics, /VALARM/);
+    // a ridosso di mezzanotte non parte nessun "si comincia tra"
+    const keep = (await w2.db.prepare('SELECT starts FROM parties').first()).starts;
+    await w2.reset(1, `starts=${Math.floor(Date.now() / 1000) + 1200}`);
+    assert.equal((await w2.since(() => w2.tick())).filter((x) => /sendMessage|\/messages$/.test(x.path) && /Si comincia/.test(JSON.stringify(x.body))).length, 0);
+    await w2.reset(1, `starts=${keep}`);
+    // si fissa solo l'ora
+    c = await w2.since(() => w2.cmd(10, 'sposta', { serata: '1', ora: '21:15' }));
+    assert.match(last(c, '/channels/80000/messages').body.content, /@everyone Ora decisa/); assert.match(last(c, 'sendMessage').body.text, /Ora decisa[\s\S]*alle 21:15/);
+    assert.ok(last(c, '/scheduled-events').body.scheduled_start_time);
+    s = await w2.api('state', t); assert.deepEqual([s.parties[0].time, s.parties[0].date], ['21:15', day(2)]);
+    // si sposta solo il giorno: l'ora resta
+    c = await w2.since(() => w2.cmd(10, 'sposta', { serata: '1', giorno: day(5) }));
+    s = await w2.api('state', t); assert.deepEqual([s.parties[0].time, s.parties[0].date], ['21:15', day(5)]);
+    assert.match(last(c, 'sendMessage').body.text, /Prima era[\s\S]*21:15/);
+    c = await w2.since(() => w2.cmd(10, 'sposta', { serata: '1' })); assert.equal(c.length, 0);
+    // si torna a "da decidere": l'evento Discord viene tolto
+    c = await w2.since(() => w2.api('move', t, { party: 1, date: day(6), tbd: true }));
+    assert.equal(c.find((x) => x.path.includes('/scheduled-events/')).body.status, 4);
+    assert.match((await w2.api('move', t, { party: 1, date: day(6), tbd: true })).error, /Non è cambiato nulla/);
+  } finally { await w2.mf.dispose(); }
+});
+
+test('Telegram: spostare con un orario preciso, o solo il giorno', async () => {
+  const w2 = await makeWorld();
+  try {
+    await w2.setup();
+    await w2.tgMsg(2, '/serata parasite domani 21:30');
+    const t = await w2.token('tg', 2), st = async () => { const p = (await w2.api('state', t)).parties[0]; return [p.date, p.time]; };
+    let c = await w2.since(() => w2.tgMsg(2, '/sposta 21:15')), kb = last(c, 'sendMessage').body.reply_markup.inline_keyboard;
+    await w2.tgPress(2, kb[0][0].callback_data); assert.deepEqual(await st(), [day(1), '21:15']);
+    c = await w2.since(() => w2.tgMsg(2, '/sposta')); kb = last(c, 'sendMessage').body.reply_markup.inline_keyboard;
+    c = await w2.since(() => w2.tgPress(2, kb[0][0].callback_data)); kb = last(c, 'editMessageText').body.reply_markup.inline_keyboard;
+    assert.equal(kb[0][0].text, 'Stesso giorno');
+    c = await w2.since(() => w2.tgPress(2, kb[1][2].callback_data)); kb = last(c, 'editMessageText').body.reply_markup.inline_keyboard;
+    assert.equal(kb[0][0].text, 'Stessa ora'); for (const b of kb.flat()) assert.ok(Buffer.byteLength(b.callback_data) <= 64);
+    await w2.tgPress(2, kb[0][0].callback_data); assert.deepEqual(await st(), [day(2), '21:15']);
+    c = await w2.since(() => w2.tgMsg(2, '/sposta boh')); assert.match(last(c, 'sendMessage').body.text, /Non capisco la nuova data/);
+    c = await w2.since(() => w2.tgMsg(2, '/sposta')); kb = last(c, 'sendMessage').body.reply_markup.inline_keyboard;
+    await w2.tgPress(2, kb[0][0].callback_data.replace(':-:-:', ':=:x:')); assert.deepEqual(await st(), [day(2), null]);
+  } finally { await w2.mf.dispose(); }
+});
+
+test('aggiornamento: il database già in uso conserva le serate', async () => {
+  const w2 = await makeWorld();
+  try {
+    const old = SCHEMA.map((x) => x.replace(', tbd INTEGER DEFAULT 0', '')); assert.notDeepEqual(old, SCHEMA);
+    await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
+    const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '2');
+  } finally { await w2.mf.dispose(); }
 });

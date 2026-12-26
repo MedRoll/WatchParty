@@ -63,6 +63,7 @@
   <div id="picked" class="picked" hidden></div>
   <label id="ltitle" hidden>Titolo della serata<input id="ftitle" maxlength="120" placeholder="Per esempio: serata horror, film da votare"></label>
   <div class="two"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>
+  <label class="check"><input type="checkbox" id="ftbd">L'ora è ancora da decidere</label>
   <label>Note (facoltative)<input id="fnote" maxlength="300" placeholder="Piattaforma, lingua, chi condivide lo schermo"></label>
   <p class="err" role="alert"></p>
   <div class="acts"><button type="button" class="btn" data-close>Chiudi</button><button class="btn main" id="fgo">Crea e avvisa tutti</button></div>
@@ -71,8 +72,9 @@
 <dialog id="dmove" aria-labelledby="dmovet"><form method="dialog" id="fmove">
   <h2 id="dmovet">Sposta la serata</h2>
   <div class="two"><label>Giorno<input type="date" id="mdate" required></label><label>Ora<input type="time" id="mtime" required></label></div>
+  <label class="check"><input type="checkbox" id="mtbd">L'ora è ancora da decidere</label>
   <p class="err" role="alert"></p>
-  <div class="acts"><button type="button" class="btn" data-close>Chiudi</button><button class="btn main">Sposta e avvisa tutti</button></div>
+  <div class="acts"><button type="button" class="btn" data-close>Chiudi</button><button class="btn main">Salva e avvisa tutti</button></div>
 </form></dialog>
 
 <dialog id="dcancel" aria-labelledby="dcancelt"><form method="dialog" id="fcancel">

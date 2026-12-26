@@ -54,6 +54,7 @@ async function installDiscord(app) {
   if (a.interactions_endpoint_url !== `${app.base}/discord`) {
     endpoint = await dc(app, 'PATCH', '/applications/@me', { interactions_endpoint_url: `${app.base}/discord` }).then(() => null, (e) => e.message);
   }
+  if (app.cfg.dc_guild) await dc(app, 'PUT', `/applications/${a.id}/guilds/${app.cfg.dc_guild}/commands`, COMMANDS).catch((e) => logError(app, 'comandi Discord', e));
   const guilds = await dc(app, 'GET', '/users/@me/guilds');
   const out = [];
   for (const g of guilds.slice(0, 5)) {

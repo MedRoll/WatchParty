@@ -1,5 +1,5 @@
 import { UserError, json, cut } from './util.js';
-import { local } from './time.js';
+import { TBD, addDays, local } from './time.js';
 import { personByToken, logError } from './db.js';
 import { catalog, fillDetails, filmFacts, importStep, popularFilms, queueImport, searchFilms, setWish } from './films.js';
 import { answer, between, cancelParty, createParty, duration, loadParty, moveParty, refreshCards } from './parties.js';
@@ -19,10 +19,10 @@ export async function handleApi(app, req, url) {
     if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, n: r.n, mine: r.on, ready: 1 }) }); }
     if (path === 'rsvp') { const p = await answer(app, +body.party, need(), body.answer); app.wait(refreshCards(app, p)); return json(await state(app, me)); }
     if (path === 'party') {
-      const r = await createParty(app, { filmId: +body.film || null, title: body.title, date: body.date, time: body.time, note: body.note, person: need() });
+      const r = await createParty(app, { filmId: +body.film || null, title: body.title, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, person: need() });
       return json({ ...(await state(app, me)), created: r.party.id, sent: r.sent !== false, existed: !!r.existed, near: r.near?.title });
     }
-    if (path === 'move') { await moveParty(app, +body.party, body.date, body.time, need()); return json(await state(app, me)); }
+    if (path === 'move') { await moveParty(app, +body.party, { date: body.date, time: body.tbd ? TBD : body.time }, need()); return json(await state(app, me)); }
     if (path === 'cancel') { await cancelParty(app, +body.party, need()); return json(await state(app, me)); }
     if (path === 'import') return json({ queued: await queueImport(app, need(), body.items) });
     if (path === 'import/step') {
@@ -49,7 +49,7 @@ async function state(app, me) {
     parties: list.filter((p) => p.status === 'on' || p.starts > app.now).map((p) => {
       const a = by.get(p.id) || [], l = local(p.starts, app.tz);
       return {
-        id: p.id, title: p.title, starts: p.starts, ends: p.starts + duration(p), date: l.date, time: l.time, note: p.note, off: p.status !== 'on',
+        id: p.id, title: p.title, starts: p.starts, ends: p.starts + duration(p), date: l.date, time: p.tbd ? null : l.time, tbd: !!p.tbd, note: p.note, off: p.status !== 'on',
         film: filmOut(p.film), host: me ? p.hostname : null, edit: !!me && p.status === 'on' && p.starts > app.now && (!!me.admin || p.host === me.id),
         mine: me ? a.find((r) => r.person_id === me.id)?.answer || null : null,
         count: { yes: a.filter((r) => r.answer === 'yes').length, maybe: a.filter((r) => r.answer === 'maybe').length },
@@ -90,12 +90,13 @@ export async function calendarFeed(app) {
   const host = app.base ? new URL(app.base).host : 'watch-party';
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Watch Party//IT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Watch Party', `X-WR-TIMEZONE:${app.tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
   for (const p of list) {
-    const f = p.film && filmFacts(p.film);
+    const f = p.film && filmFacts(p.film), day = local(p.starts, app.tz).date;
     L.push('BEGIN:VEVENT', `UID:serata-${p.id}@${host}`, `DTSTAMP:${icsTime(p.changed)}`, `LAST-MODIFIED:${icsTime(p.changed)}`, `SEQUENCE:${p.seq}`,
-      `DTSTART:${icsTime(p.starts)}`, `DTEND:${icsTime(p.starts + duration(p))}`, `SUMMARY:${icsText((p.status === 'on' ? '' : 'ANNULLATA: ') + p.title)}`,
+      ...(p.tbd ? [`DTSTART;VALUE=DATE:${day.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDays(day, 1).replace(/-/g, '')}`] : [`DTSTART:${icsTime(p.starts)}`, `DTEND:${icsTime(p.starts + duration(p))}`]),
+      `SUMMARY:${icsText((p.status === 'on' ? '' : 'ANNULLATA: ') + p.title + (p.tbd ? ' (ora da decidere)' : ''))}`,
       `DESCRIPTION:${icsText([f && `Durata: ${f.durata}\nRegia: ${f.regia}\nCon: ${f.attori}`, p.note, app.base && `${app.base}/?serata=${p.id}`].filter(Boolean).join('\n'))}`,
       `STATUS:${p.status === 'on' ? 'CONFIRMED' : 'CANCELLED'}`);
-    if (p.status === 'on') L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT30M', `DESCRIPTION:${icsText(p.title)}`, 'END:VALARM');
+    if (p.status === 'on' && !p.tbd) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT30M', `DESCRIPTION:${icsText(p.title)}`, 'END:VALARM');
     L.push('END:VEVENT');
   }
   L.push('END:VCALENDAR');

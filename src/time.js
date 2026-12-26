@@ -42,13 +42,16 @@ const itShort = new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', weekday: 'sh
 export const dayLong = (date) => itDay.format(new Date(date + 'T12:00:00Z'));
 export const dayShort = (date) => itShort.format(new Date(date + 'T12:00:00Z'));
 
-/** "stasera alle 21:30", "domani alle 21:30", "sabato 2 gennaio alle 21:30" */
-export function whenText(ts, now, tz) {
+/** Valore dell'ora quando il giorno è fissato ma l'ora no. */
+export const TBD = 'tbd';
+
+/** "stasera alle 21:30", "domani, domenica 27 dicembre, alle 21:30", "sabato 2 gennaio, ora da decidere" */
+export function whenText(ts, now, tz, tbd = false) {
   const l = local(ts, tz), today = local(now, tz).date;
   let d = dayLong(l.date);
-  if (l.date === today) d = l.hour >= 18 ? 'stasera' : 'oggi';
+  if (l.date === today) d = l.hour >= 18 && !tbd ? 'stasera' : 'oggi';
   else if (l.date === addDays(today, 1)) d = `domani, ${d},`;
-  return `${d} alle ${l.time}`;
+  return tbd ? `${d.replace(/,$/, '')}, ora da decidere` : `${d} alle ${l.time}`;
 }
 
 const DAYS = ['domenica', 'lunedi', 'martedi', 'mercoledi', 'giovedi', 'venerdi', 'sabato'];

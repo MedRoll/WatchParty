@@ -1,15 +1,15 @@
 import { UserError, json, md, cut, plural } from './util.js';
-import { dayLong, whenText, parseWhen, validTime } from './time.js';
+import { TBD, dayLong, parseWhen, validTime } from './time.js';
 import { personFor, setNickname, logError } from './db.js';
 import { catalog, filmFacts, filmName, resolveFilm, searchFilms, setWish } from './films.js';
 import { checkNick, cleanNick, syncDiary } from './letterboxd.js';
-import { answer, cancelParty, createParty, dayChoices, dcCard, editable, moveParty, refreshCards, TIMES, upcoming } from './parties.js';
+import { answer, cancelParty, createParty, dayChoices, dcCard, editable, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
 import { dc } from './net.js';
 
 const S = 3; // opzione di testo
 const film = { type: S, name: 'film', description: 'Titolo, oppure link di Letterboxd, IMDb o TMDB', required: true, autocomplete: true };
 const giorno = { type: S, name: 'giorno', description: 'Scegli o scrivi: domani, sabato, 27/12', required: true, autocomplete: true };
-const ora = { type: S, name: 'ora', description: 'Per esempio 21:30', required: true, autocomplete: true };
+const ora = { type: S, name: 'ora', description: 'Per esempio 21:30. Lasciala vuota se è ancora da decidere', autocomplete: true };
 const serata = { type: S, name: 'serata', description: 'Quale serata', required: true, autocomplete: true };
 export const COMMANDS = [
   { name: 'serata', description: 'Organizza una serata e avvisa tutti', options: [film, giorno, ora, { type: S, name: 'note', description: 'Facoltativo: piattaforma, lingua, cosa portare', max_length: 300 }] },
@@ -19,7 +19,7 @@ export const COMMANDS = [
   { name: 'scegli', description: 'Apri la pagina dove scegli i film toccando le locandine' },
   { name: 'calendario', description: 'Apri il calendario delle serate' },
   { name: 'letterboxd', description: 'Collega il tuo profilo Letterboxd (solo nickname)', options: [{ type: S, name: 'nickname', description: 'Il tuo nickname su Letterboxd', required: true }] },
-  { name: 'sposta', description: 'Cambia giorno o ora di una tua serata', options: [serata, giorno, ora] },
+  { name: 'sposta', description: 'Cambia giorno o ora di una tua serata: quello che lasci vuoto resta uguale', options: [serata, { ...giorno, required: false }, { ...ora, description: 'Per esempio 21:30, oppure "Ora da decidere"' }] },
   { name: 'annulla', description: 'Annulla una tua serata', options: [serata] },
 ].map((c) => ({ type: 1, ...c }));
 
@@ -71,11 +71,13 @@ async function suggest(app, i) {
   }
   if (f.name === 'ora') {
     const t = readTime(v), hit = TIMES.filter((x) => x.startsWith(v));
-    return [...new Set([...(t ? [t] : []), ...hit])].map((x) => ({ name: x, value: x }));
+    const list = [...new Set([...(t ? [t] : []), ...hit])].map((x) => ({ name: x, value: x }));
+    if (!t && 'ora da decidere'.includes(v.toLowerCase())) list.push({ name: 'Ora da decidere', value: TBD });
+    return list;
   }
   if (f.name === 'serata') {
     const list = await editable(app, await person4(app, i));
-    return list.filter((p) => p.title.toLowerCase().includes(v.toLowerCase())).map((p) => ({ name: cut(`${p.title}, ${whenText(p.starts, app.now, app.tz)}`, 100), value: String(p.id) })).slice(0, 25);
+    return list.filter((p) => p.title.toLowerCase().includes(v.toLowerCase())).map((p) => ({ name: cut(`${p.title}, ${when(app, p)}`, 100), value: String(p.id) })).slice(0, 25);
   }
   if (/^https?:/.test(v)) return [{ name: 'Usa questo link', value: v.slice(0, 100) }];
   const [mine, web] = await Promise.all([
@@ -98,6 +100,7 @@ function readDay(app, v) {
   return d;
 }
 function needTime(v) {
+  if (!v || v === TBD) return TBD;
   const t = readTime(v);
   if (!t) throw new UserError("Non capisco l'ora: scrivila come 21:30.");
   return t;
@@ -124,8 +127,9 @@ async function oneFilm(app, text) {
 
 export function createdText(app, r) {
   if (r.existed) return 'Questa serata era già in programma.';
-  let t = `Fatto: ${r.party.title}, ${whenText(r.party.starts, app.now, app.tz)}.`;
+  let t = `Fatto: ${r.party.title}, ${when(app, r.party)}.`;
   t += r.sent ? ' Ho avvisato il gruppo.' : " La serata è salvata, ma l'annuncio non è partito: controlla la pagina di configurazione.";
+  if (r.party.tbd) t += "\nQuando sapete l'ora, fissala con /sposta";
   if (r.near) t += `\nAttenzione: quasi alla stessa ora c'è anche ${r.near.title}.`;
   return t;
 }
@@ -141,7 +145,7 @@ async function command(app, i, person) {
       const list = await upcoming(app, 10);
       if (!list.length) return say('Nessuna serata in programma. Creane una con /serata');
       return { type: 4, data: { embeds: [{ title: 'Prossime serate', color: 0xff9eb5, ...(app.base ? { url: app.base } : {}),
-        description: list.map((p) => `**${md(p.title)}**\n<t:${p.starts}:F> (<t:${p.starts}:R>)`).join('\n\n') }] } };
+        description: list.map((p) => `**${md(p.title)}**\n${p.tbd ? when(app, p) : `<t:${p.starts}:F> (<t:${p.starts}:R>)`}`).join('\n\n') }] } };
     }
     case 'film': return { type: 4, data: await filmPage(app, 0, (o.cerca || '').slice(0, 60)) };
     case 'aggiungi': return later(app, i, async () => {
@@ -155,10 +159,11 @@ async function command(app, i, person) {
       return later(app, i, async () => ({ content: await linkNickname(app, person, nick, 'dc') + `\nOra scegli i film che vuoi vedere:`, ...linkBtn('Scegli i film', `${app.base}/#film=${(await person4(app, i)).token}`) }));
     }
     case 'sposta': {
-      const date = readDay(app, o.giorno), time = needTime(o.ora);
+      const date = o.giorno && readDay(app, o.giorno), time = o.ora && needTime(o.ora);
+      if (!date && !time) throw new UserError('Indica il nuovo giorno, la nuova ora o entrambi.');
       return later(app, i, async () => {
-        const p = await moveParty(app, partyId(o.serata), date, time, person);
-        return { content: `Spostata: ${p.title} ora è ${whenText(p.starts, app.now, app.tz)}.` };
+        const p = await moveParty(app, partyId(o.serata), { date, time }, person);
+        return { content: `Fatto: ${p.title} ora è ${when(app, p)}. Ho avvisato il gruppo.` };
       });
     }
     case 'annulla': return later(app, i, async () => ({ content: `Annullata: ${(await cancelParty(app, partyId(o.serata), person)).title}. Ho avvisato il gruppo.` }));

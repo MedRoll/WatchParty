@@ -53,7 +53,12 @@ Se il gruppo Telegram è numeroso, rendi il bot amministratore: riconosce i memb
 | `/scegli` | Apre la pagina con le locandine |
 | `/calendario` | Apre il calendario |
 | `/letterboxd` | Collega il profilo col solo nickname |
-| `/sposta`, `/annulla` | Per chi ha creato la serata e per gli amministratori |
+| `/sposta` | Cambia giorno, ora o entrambi. Su Telegram anche `/sposta 21:15` o `/sposta domani 21:15` |
+| `/annulla` | Annulla una serata. Come `/sposta`, è per chi l'ha creata e per gli amministratori |
+
+## Ora da decidere
+
+Se sapete il giorno ma non l'ora, scegliete "Ora da decidere". La serata compare nel calendario, il promemoria del mattino ricorda di fissare l'ora e, quando la fissate, il gruppo riceve l'avviso.
 
 ## Avvisi
 
