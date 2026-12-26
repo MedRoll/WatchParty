@@ -170,7 +170,7 @@ async function command(app, i, person) {
     case 'entra': return say(md(await approveLogin(app, o.codice, person)));
     case 'letterboxd': {
       const nick = cleanNick(o.nickname);
-      return later(app, i, async () => ({ content: await linkNickname(app, person, nick, 'dc') + `\nOra scegli i film che vuoi vedere:`, ...linkBtn('Scegli i film', `${app.base}/#film=${(await person4(app, i)).token}`) }));
+      return later(app, i, async () => ({ content: await linkNickname(app, person, nick, 'dc') , ...linkBtn('Scegli i film', `${app.base}/#film=${(await person4(app, i)).token}`) }));
     }
     case 'sposta': {
       const date = o.giorno && readDay(app, o.giorno), time = o.ora && needTime(o.ora);
@@ -213,6 +213,7 @@ export async function linkNickname(app, person, nick, platform) {
   let t = `Collegato al profilo Letterboxd ${nick}. I film che segni nel diario spariranno da soli dalla tua lista.`;
   if (m.merged) t += '\nHo riconosciuto anche il tuo altro account: ora Discord e Telegram condividono la tua lista.';
   if (!reachable) t += '\nIn questo momento Letterboxd non risponde: riproverò da solo.';
+  t += '\n\nAttenzione: la tua watchlist NON arriva da sola, perché Letterboxd non permette ai bot di leggerla. Per averla qui apri il pulsante sotto e tocca "Importa da Letterboxd" (tutta insieme, una volta), oppure tocca le locandine dei film che vuoi vedere.';
   return t;
 }
 

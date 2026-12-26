@@ -18,7 +18,7 @@ export const TG_COMMANDS = [
   ['scegli', 'Scegli i film toccando le locandine'],
   ['calendario', 'Apri il calendario'],
   ['entra', 'Collega un telefono o un PC al sito: /entra 123456'],
-  ['letterboxd', 'Collega il profilo: /letterboxd nickname'],
+  ['letterboxd', 'Toglie dalla lista i film già visti: /letterboxd nickname'],
   ['sposta', 'Cambia giorno o ora: /sposta domani 21:15'],
   ['annulla', 'Annulla una tua serata'],
   ['vota', 'Fai votare la data: /vota Alien venerdì 21:30, sabato 21:00'],
@@ -115,7 +115,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
       if (/^entra\d{6}$/.test(arg)) return reply(`Vuoi collegare a te il dispositivo che mostra il codice <b>${arg.slice(5)}</b>?\n\nConferma solo se l'hai chiesto tu: da quel dispositivo si potrà rispondere e creare serate a tuo nome.`, [[btn('Sì, sono io', `e:${arg.slice(5)}:${uid}`)]]);
       if (arg === 'film') return onCommand(app, { cmd: 'scegli', arg: '', person, reply, priv, uid });
       if (arg === 'io') return onCommand(app, { cmd: 'calendario', arg: '', person, reply, priv, uid });
-      return reply(`Ciao ${html(person.name)}! Questo è <b>Arkanight WatchParty</b>: da qui organizzi le serate del gruppo.\n\n1. Collega Letterboxd: /letterboxd nickname\n2. Scegli i film che vuoi vedere: /scegli\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
+      return reply(`Ciao ${html(person.name)}! Questo è <b>Arkanight WatchParty</b>: da qui organizzi le serate del gruppo.\n\n1. Scegli i film che vuoi vedere, o importa la tua watchlist di Letterboxd: /scegli\n2. Collega Letterboxd, così i film che segni come visti spariscono dalla lista: /letterboxd nickname\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
     case 'serata': {
       if (!arg) return reply('Scrivi il film, e se vuoi anche giorno e ora:\n<code>/serata Alien domani 21:30</code>', personalLink(app, person, priv, 'io'));
       const w = parseWhen(arg, app.now, app.tz);
@@ -136,7 +136,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     case 'letterboxd': {
       const t = await linkNickname(app, person, cleanNick(arg), 'tg');
       const me = await app.one(`SELECT p.* FROM accounts a JOIN people p ON p.id=a.person_id WHERE a.platform='tg' AND a.pid=?`, String(uid));
-      return reply(html(t) + '\n\nOra scegli i film che vuoi vedere:', personalLink(app, me, priv, 'film'));
+      return reply(html(t), personalLink(app, me, priv, 'film'));
     }
     case 'vota': {
       const w = parseOptions(app, arg);

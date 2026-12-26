@@ -124,7 +124,7 @@ test('Letterboxd: nickname, unione degli account, film visti tolti da soli', asy
   assert.match(last(c, '@original').body.content, /non esiste nessun profilo/);
   await w.cmd(10, 'letterboxd', { nickname: 'Mario' });
   c = await w.since(() => w.tgMsg(2, '/letterboxd mario', true));
-  assert.match(last(c, 'sendMessage').body.text, /condividono la tua lista/);
+  assert.match(last(c, 'sendMessage').body.text, /condividono la tua lista[\s\S]*watchlist NON arriva da sola/);
   assert.equal(await w.token('dc', 10), await w.token('tg', 2));
   assert.equal(await count('SELECT COUNT(*) n FROM wishes WHERE film_id=348'), 1);
   c = await w.since(() => w.cmd(11, 'letterboxd', { nickname: 'mario' }));
