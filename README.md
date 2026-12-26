@@ -53,6 +53,7 @@ Se il gruppo Telegram è numeroso, rendi il bot amministratore: riconosce i memb
 | `/scegli` | Apre la pagina con le locandine |
 | `/calendario` | Apre il calendario |
 | `/entra` | Collega al sito un telefono o un PC, col codice mostrato dalla pagina |
+| `/importa` | Telegram: porta qui la watchlist di Letterboxd mandando il file ZIP al bot |
 | `/letterboxd` | Collega il profilo col solo nickname |
 | `/sposta` | Cambia giorno, ora o entrambi. Su Telegram anche `/sposta 21:15` o `/sposta domani 21:15` |
 | `/vota` | Fa votare la data. Su Telegram: `/vota Alien venerdì 21:30, sabato 21:00, domenica` |
@@ -110,7 +111,7 @@ Cuori, spunte, pollici in su e simili sul post di una serata valgono come "Mi in
 ## Letterboxd
 
 - Una volta al giorno il bot legge il feed RSS pubblico dei profili collegati e toglie dalla lista i film segnati nel diario.
-- La watchlist non è nel feed e Letterboxd vieta di leggerne le pagine con un programma. Si sceglie quindi dal sito, o si importa una volta l'archivio esportato (pagina Film, "Importa da Letterboxd").
+- La watchlist non è nel feed e Letterboxd vieta di leggerne le pagine con un programma. Si sceglie quindi dal sito, o si importa l'archivio esportato: si manda lo ZIP in chat privata al bot Telegram (`/importa`), oppure lo si carica dalla pagina Film. Del file si legge solo la watchlist.
 - Chi usa sia Discord sia Telegram scrive lo stesso nickname su entrambi: i due account si uniscono.
 
 ## Da sapere

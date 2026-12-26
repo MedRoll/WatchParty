@@ -9,7 +9,7 @@ import { recheck, syncPosts } from './posts.js';
 import { tickPolls } from './polls.js';
 import { askRatings } from './archive.js';
 import { syncDueDiaries } from './letterboxd.js';
-import { fillDetails, importStep } from './films.js';
+import { tickImports } from './import.js';
 
 export default {
   async fetch(req, env, ctx) {
@@ -23,10 +23,11 @@ export default {
     return json({ error: 'Pagina non trovata.' }, 404);
   },
 
-  // Ogni 5 minuti. I promemoria vengono prima di tutto il resto.
+  // Ogni minuto le importazioni; ogni 5 minuti tutto il resto. I promemoria vengono prima di tutto il resto.
   async scheduled(event, env, ctx) {
     const app = await makeApp(env, ctx);
     const step = (name, p) => p.catch((e) => logError(app, name, e));
+    if (event.cron === '* * * * *') return step('importazione', tickImports(app));
     await step('promemoria', tickParties(app));
     await step('votazioni', tickPolls(app));
     await step('voti', askRatings(app));
@@ -34,9 +35,6 @@ export default {
     // Quando arrivano proposte nuove dal forum, il resto aspetta il giro dopo.
     if (await step('proposte dal forum', syncPosts(app))) return;
     await step('reazioni', recheck(app));
-    // Il resto si alterna, per restare nei limiti del piano gratuito.
-    const turn = Math.floor(event.scheduledTime / 300000) % 2;
-    if (turn) await step('diari Letterboxd', syncDueDiaries(app));
-    else { await step('importazione', importStep(app, null, 6)); await step('schede film', fillDetails(app, 5)); }
+    await step('diari Letterboxd', syncDueDiaries(app));
   },
 };

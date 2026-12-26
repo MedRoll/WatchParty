@@ -43,6 +43,8 @@ export async function makeWorld({ vars = {} } = {}) {
     }
     if (host === 'api.telegram.org') {
       const m = u.pathname.split('/').pop();
+      if (u.pathname.startsWith('/file/')) return new Response(world.files[m]);
+      if (m === 'getFile') return J({ ok: true, result: { file_id: body.file_id, file_path: 'documents/' + body.file_id } });
       if (m === 'getMe') return J({ ok: true, result: { username: 'provabot' } });
       if (m === 'getChatMember') return members[body.user_id] ? J({ ok: true, result: { status: members[body.user_id] } }) : J({ ok: true, result: { status: 'left' } });
       const sent = { message_id: ++msg, date: 1, chat: { id: body?.chat_id } }; // come le risposte vere
@@ -79,7 +81,7 @@ export async function makeWorld({ vars = {} } = {}) {
   const base = 'https://wp.test', db = await mf.getD1Database('DB');
   const wait = () => new Promise((r) => setTimeout(r, 250));
   const world = {
-    mf, db, calls, down, diary: 0, threads: [], flags: 0, reactions: {},
+    mf, db, calls, down, diary: 0, threads: [], files: {}, flags: 0, reactions: {},
     /** Un post scritto a mano nel forum, `ago` secondi fa. */
     addPost(name, content, tag, { ago = 60, user = 50, nth = 0 } = {}) {
       const id = String((BigInt(Date.now() - ago * 1000) - 1420070400000n) << 22n | BigInt(nth)), t = { id, name, parent_id: '82000', owner_id: String(user), flags: 0, applied_tags: tag ? [tag] : [], msg: { id, content, author: { id: String(user), username: 'autore' + user, global_name: 'Autore ' + user } } };
@@ -96,12 +98,16 @@ export async function makeWorld({ vars = {} } = {}) {
     async secret() { return (await db.prepare(`SELECT v FROM kv WHERE k='tg_secret'`).first()).v; },
     async tgSend(update) { const r = await world.post('/telegram', update, { 'x-telegram-bot-api-secret-token': await world.secret() }); await wait(); return r; },
     tgMsg: (uid, text, priv) => world.tgSend({ message: { message_id: ++msg, text, chat: priv ? { id: uid, type: 'private' } : { id: -500, type: 'supergroup', title: 'Amici TG' }, from: { id: uid, first_name: 'Tele' + uid } } }),
+    /** Un file mandato al bot. */
+    tgDoc: (uid, id, file_name, buf, priv = true, extra = {}) => { world.files[id] = buf; return world.tgSend({ message: { message_id: ++msg, document: { file_id: id, file_name, file_size: buf.length, ...extra }, chat: priv ? { id: uid, type: 'private' } : { id: -500, type: 'supergroup', title: 'Amici TG' }, from: { id: uid, first_name: 'Tele' + uid } } }); },
+    async minute() { const w = await mf.getWorker(); await w.scheduled({ cron: '* * * * *', scheduledTime: new Date() }); await wait(); },
     tgPress: (uid, data, priv, extra) => world.tgSend({ callback_query: { id: 'q', data, from: { id: uid, first_name: 'Tele' + uid }, message: { message_id: 7, ...extra, chat: priv ? { id: uid, type: 'private' } : { id: -500, type: 'supergroup' } } } }),
     async dc(uid, type, data, { guild = '70000', admin = false, badSign = false } = {}) {
       const body = JSON.stringify({ type, data, guild_id: guild, application_id: '900', token: 'itok', member: { permissions: admin ? '32' : '0', nick: 'Disc' + uid, user: { id: String(uid), username: 'u' + uid } } });
       const ts = '123', sig = hex(await c.subtle.sign({ name: 'Ed25519' }, keys.privateKey, Buffer.from(ts + body + (badSign ? 'x' : ''))));
       const r = await mf.dispatchFetch(base + '/discord', { method: 'POST', headers: { 'x-signature-ed25519': sig, 'x-signature-timestamp': ts }, body });
-      await wait(); return r.status === 200 ? r.json() : r.status;
+      const out = r.status === 200 ? await r.json() : r.status; // subito: dopo l'attesa il corpo può non esserci più
+      await wait(); return out;
     },
     cmd: (uid, name, options = {}, o) => world.dc(uid, 2, { name, options: Object.entries(options).map(([name, value]) => ({ name, value })) }, o),
     api: (path, token, body) => mf.dispatchFetch(base + '/api/' + path, { method: body ? 'POST' : 'GET', headers: token ? { authorization: 'Bearer ' + token } : {}, body: body && JSON.stringify(body) }).then(async (r) => ({ status: r.status, ...(await r.json()) })),

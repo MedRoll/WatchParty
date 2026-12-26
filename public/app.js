@@ -1,3 +1,5 @@
+import { readWatchlist } from './watchlist.js';
+
 const $ = (id) => document.getElementById(id);
 const IMG = 'https://image.tmdb.org/t/p/';
 const store = {
@@ -336,49 +338,17 @@ async function notDone(p) { if (!confirm(`Togliere "${p.title}" dalle serate vis
 $('year').onchange = () => loadSeen($('year').value);
 
 // ---- Importazione: il file resta nel browser, al server vanno solo titolo e anno ----
-async function unzipCsv(buf, wanted) {
-  const v = new DataView(buf); let e = buf.byteLength - 22;
-  while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
-  if (e < 0) throw new Error('Questo file non è un archivio valido.');
-  let p = v.getUint32(e + 16, true);
-  for (let n = v.getUint16(e + 10, true); n--;) {
-    const method = v.getUint16(p + 10, true), size = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), at = v.getUint32(p + 42, true);
-    const file = new TextDecoder().decode(new Uint8Array(buf, p + 46, nl));
-    if (file === wanted || file.endsWith('/' + wanted) && !/deleted|orphaned/.test(file)) {
-      const s = at + 30 + v.getUint16(at + 26, true) + v.getUint16(at + 28, true), raw = new Blob([new Uint8Array(buf, s, size)]);
-      return method ? new Response(raw.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text() : raw.text();
-    }
-    p += 46 + nl + v.getUint16(p + 30, true) + v.getUint16(p + 32, true);
-  }
-  throw new Error('In questo archivio non c\'è la watchlist. Scegli quello scaricato da Letterboxd.');
-}
-function csv(text) {
-  const rows = [[]]; let f = '', q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
-    else if (c === '"') q = true;
-    else if (c === ',') { rows.at(-1).push(f); f = ''; }
-    else if (c === '\n') { rows.at(-1).push(f.replace(/\r$/, '')); f = ''; rows.push([]); }
-    else f += c;
-  }
-  rows.at(-1).push(f); return rows;
-}
 $('imp').onclick = () => { err($('dimp')); $('istat').textContent = ''; $('dimp').showModal(); };
 $('ifile').onchange = async (ev) => {
   const file = ev.target.files[0]; if (!file) return;
   err($('dimp')); ev.target.disabled = true;
   try {
-    const rows = csv(/\.csv$/i.test(file.name) ? await file.text() : await unzipCsv(await file.arrayBuffer(), 'watchlist.csv'));
-    const h = rows[0].map((x) => x.replace(/^\uFEFF/, '')), t = h.indexOf('Name'), y = h.indexOf('Year');
-    if (t < 0 || y < 0) throw new Error('Questo file non sembra una watchlist di Letterboxd.');
-    const items = rows.slice(1).filter((r) => r[t]).map((r) => ({ title: r[t], year: +r[y] || 0 }));
-    if (!items.length) throw new Error('La watchlist in questo file è vuota.');
+    const items = await readWatchlist(await file.arrayBuffer(), file.name);
     await api('import', { items });
     let r;
     do {
       r = await api('import/step', {});
-      $('istat').textContent = r.pending ? `Film importati: ${items.length - r.pending} di ${items.length}. Puoi anche chiudere la pagina: continuo da solo, più lentamente.` : 'Completo durata, regista e attori…';
+      $('istat').textContent = r.pending ? `Film importati: ${items.length - r.pending} di ${items.length}. Puoi anche chiudere la pagina: continuo da solo.` : 'Completo durata, regista e attori…';
     } while (r.pending || r.details);
     $('istat').textContent = `Fatto: ${items.length - r.failed.length} film nella tua lista.` + (r.failed.length ? ` Non trovati: ${r.failed.slice(0, 15).join(', ')}.` : '');
     tab = 'miei'; loadFilms();

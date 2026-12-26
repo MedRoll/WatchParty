@@ -11,6 +11,7 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS seen(person_id INTEGER, film_id INTEGER, day TEXT, PRIMARY KEY(person_id,film_id,day)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS parties(id INTEGER PRIMARY KEY, film_id INTEGER, title TEXT NOT NULL, starts INTEGER NOT NULL, note TEXT, host INTEGER, status TEXT DEFAULT 'on', created INTEGER, changed INTEGER, seq INTEGER DEFAULT 0, r_am INTEGER DEFAULT 0, r_30 INTEGER DEFAULT 0, started INTEGER DEFAULT 0, ended INTEGER DEFAULT 0, dc_msg TEXT, dc_event TEXT, tg_msg INTEGER, tg_photo INTEGER DEFAULT 0, tbd INTEGER DEFAULT 0, dc_chan TEXT, kind TEXT, poster TEXT, poll_end INTEGER, rep_days INTEGER, rep_at INTEGER, ep INTEGER, ep_n INTEGER, ep_last INTEGER, r_vote INTEGER DEFAULT 0, checked INTEGER DEFAULT 0)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS parties_unique ON parties(title,starts) WHERE status='on'`,
+  `CREATE INDEX IF NOT EXISTS films_todo ON films(id) WHERE ready=0`,
   `CREATE INDEX IF NOT EXISTS parties_starts ON parties(starts)`,
   `CREATE TABLE IF NOT EXISTS rsvps(party_id INTEGER, person_id INTEGER, answer TEXT, src TEXT, PRIMARY KEY(party_id,person_id)) WITHOUT ROWID`,
   // Votazione della data: i giorni possibili e chi li ha scelti
@@ -34,11 +35,11 @@ let schemaOk = false;
 export async function ensureSchema(env) {
   if (schemaOk) return;
   const row = await env.DB.prepare(`SELECT v FROM kv WHERE k='schema'`).first().catch(() => null);
-  if (row?.v !== '6') {
+  if (row?.v !== '7') {
     if (row) for (const [table, cols] of Object.entries(ADDED)) for (const col of cols) {
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
     }
-    await env.DB.batch([...SCHEMA, `INSERT INTO kv VALUES('schema','6') ON CONFLICT(k) DO UPDATE SET v='6'`].map((s) => env.DB.prepare(s)));
+    await env.DB.batch([...SCHEMA, `INSERT INTO kv VALUES('schema','7') ON CONFLICT(k) DO UPDATE SET v='7'`].map((s) => env.DB.prepare(s)));
   }
   schemaOk = true;
 }

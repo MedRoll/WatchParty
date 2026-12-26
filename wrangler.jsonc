@@ -7,7 +7,7 @@
   "d1_databases": [
     { "binding": "DB", "database_name": "watch-party", "database_id": "8311671d-3590-4403-a113-f1f342941577" }
   ],
-  "triggers": { "crons": ["*/5 * * * *"] },
+  "triggers": { "crons": ["*/5 * * * *", "* * * * *"] },
   "vars": { "TIMEZONE": "Europe/Rome" },
   "observability": { "enabled": true }
 }

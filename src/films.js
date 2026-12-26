@@ -70,7 +70,7 @@ export async function getFilm(app, id) {
   const row = await app.one(`SELECT * FROM films WHERE id=?`, id);
   if (row?.ready) return row;
   const d = await tmdb(app, `/movie/${id}`, { append_to_response: 'credits' });
-  if (!d) throw new UserError('Film non trovato.');
+  if (!d) { if (row) await app.run(`UPDATE films SET ready=1 WHERE id=?`, id); throw new UserError('Film non trovato.'); }
   const directors = (d.credits?.crew || []).filter((c) => c.job === 'Director').map((c) => c.name);
   const cast = [...(d.credits?.cast || [])].sort((a, b) => a.order - b.order);
   const f = {
@@ -149,11 +149,12 @@ export function filmFacts(f) {
   };
 }
 
-// ---- Importazione facoltativa dell'archivio Letterboxd (letto nel browser, qui arrivano solo titolo e anno) ----
+// ---- Importazione facoltativa dell'archivio Letterboxd (vedi public/watchlist.js: qui arrivano solo titolo e anno) ----
 
 export async function queueImport(app, person, items) {
   const clean = (Array.isArray(items) ? items : []).slice(0, 5000)
     .map((i) => ({ t: String(i.title || '').slice(0, 200).trim(), y: +i.year || 0 })).filter((i) => i.t);
+  await app.run(`DELETE FROM imports WHERE person_id=? AND failed=1`, person.id);
   await app.run(`INSERT INTO imports(person_id,title,year) SELECT ?, value->>'t', value->>'y' FROM json_each(?) WHERE true
     ON CONFLICT DO UPDATE SET failed=0`, person.id, JSON.stringify(clean));
   return clean.length;
@@ -188,6 +189,6 @@ export async function importStep(app, personId = null, size = 10) {
 
 export async function fillDetails(app, size = 5) {
   const rows = await app.all(`SELECT id FROM films WHERE ready=0 ORDER BY (SELECT COUNT(*) FROM wishes WHERE film_id=films.id) DESC LIMIT ?`, size);
-  await Promise.allSettled(rows.map((r) => getFilm(app, r.id)));
-  return rows.length;
+  const done = await Promise.allSettled(rows.map((r) => getFilm(app, r.id)));
+  return done.filter((r) => r.status === 'fulfilled').length;
 }

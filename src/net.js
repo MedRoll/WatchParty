@@ -14,6 +14,14 @@ export async function tg(app, method, body = {}) {
   return d.result;
 }
 
+/** Scarica un file mandato al bot. */
+export async function tgFile(app, id) {
+  const f = await tg(app, 'getFile', { file_id: id });
+  const r = await fetch(`https://api.telegram.org/file/bot${app.env.TELEGRAM_TOKEN.trim()}/${f.file_path}`, { signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error(`Telegram (file): ${r.status}`);
+  return r.arrayBuffer();
+}
+
 /** Chiamata all'API Discord, con un solo nuovo tentativo se chiede di aspettare. */
 export async function dc(app, method, path, body, retry = true) {
   const r = await fetch(`https://discord.com/api/v10${path}`, {

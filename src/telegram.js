@@ -9,6 +9,7 @@ import { tg } from './net.js';
 import { openPoll, parseOptions, vote } from './polls.js';
 import { rankingText, rate, rateTg } from './archive.js';
 import { approveLogin } from './login.js';
+import { EXPORT_URL, importFile, importHelp } from './import.js';
 
 export const TG_COMMANDS = [
   ['serata', 'Organizza una serata: /serata Alien domani 21:30'],
@@ -16,6 +17,7 @@ export const TG_COMMANDS = [
   ['film', 'I film che vogliamo vedere'],
   ['aggiungi', 'Aggiungi un film: titolo o link'],
   ['scegli', 'Scegli i film toccando le locandine'],
+  ['importa', 'Porta qui la tua watchlist di Letterboxd'],
   ['calendario', 'Apri il calendario'],
   ['entra', 'Collega un telefono o un PC al sito: /entra 123456'],
   ['letterboxd', 'Toglie dalla lista i film già visti: /letterboxd nickname'],
@@ -70,7 +72,8 @@ async function onMessage(app, msg) {
   const chat = String(msg.chat.id), priv = msg.chat.type === 'private';
   if (msg.migrate_to_chat_id && chat === app.cfg.tg_chat) return setCfg(app, { tg_chat: String(msg.migrate_to_chat_id) });
   const text = (msg.text || msg.caption || '').trim();
-  if (!text || msg.from?.is_bot && !msg.sender_chat) return;
+  const doc = priv && msg.document;
+  if ((!text && !doc) || msg.from?.is_bot && !msg.sender_chat) return;
   const reply = (t, kb, extra) => tg(app, 'sendMessage', {
     chat_id: msg.chat.id, text: t, parse_mode: 'HTML', link_preview_options: { is_disabled: true },
     ...(priv ? {} : { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } }),
@@ -93,6 +96,7 @@ async function onMessage(app, msg) {
   try {
     if (msg.sender_chat) throw new UserError('Stai scrivendo come amministratore anonimo: disattiva l\'anonimato per usare i comandi.');
     const person = await identify(app, msg.from, chat, cmd === 'annulla' || cmd === 'sposta');
+    if (doc) return await reply(html(await importFile(app, { doc, chat: msg.from.id, person })));
     if (!m) return await addFlow(app, text, msg.from.id, person, reply);
     await onCommand(app, { cmd, arg, person, reply, priv, uid: msg.from.id });
   } catch (e) {
@@ -114,8 +118,9 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     case 'start':
       if (/^entra\d{6}$/.test(arg)) return reply(`Vuoi collegare a te il dispositivo che mostra il codice <b>${arg.slice(5)}</b>?\n\nConferma solo se l'hai chiesto tu: da quel dispositivo si potrà rispondere e creare serate a tuo nome.`, [[btn('Sì, sono io', `e:${arg.slice(5)}:${uid}`)]]);
       if (arg === 'film') return onCommand(app, { cmd: 'scegli', arg: '', person, reply, priv, uid });
+      if (arg === 'importa') return onCommand(app, { cmd: 'importa', arg: '', person, reply, priv, uid });
       if (arg === 'io') return onCommand(app, { cmd: 'calendario', arg: '', person, reply, priv, uid });
-      return reply(`Ciao ${html(person.name)}! Questo è <b>Arkanight WatchParty</b>: da qui organizzi le serate del gruppo.\n\n1. Scegli i film che vuoi vedere, o importa la tua watchlist di Letterboxd: /scegli\n2. Collega Letterboxd, così i film che segni come visti spariscono dalla lista: /letterboxd nickname\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
+      return reply(`Ciao ${html(person.name)}! Questo è <b>Arkanight WatchParty</b>: da qui organizzi le serate del gruppo.\n\n1. Scegli i film che vuoi vedere: /scegli\nHai già una watchlist su Letterboxd? Portala qui: /importa\n2. Collega Letterboxd, così i film che segni come visti spariscono dalla lista: /letterboxd nickname\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
     case 'serata': {
       if (!arg) return reply('Scrivi il film, e se vuoi anche giorno e ora:\n<code>/serata Alien domani 21:30</code>', personalLink(app, person, priv, 'io'));
       const w = parseWhen(arg, app.now, app.tz);
@@ -132,6 +137,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     case 'aggiungi': return addFlow(app, arg, uid, person, reply);
     case 'scegli': return reply(priv ? 'Tocca le locandine dei film che vuoi vedere. Il link è personale: non condividerlo.' : 'Ti apro la tua pagina in privato:', personalLink(app, person, priv, 'film'));
     case 'calendario': return reply(priv ? 'Dal tuo calendario rispondi alle serate e ne crei di nuove. Il link è personale: non condividerlo.' : `Il calendario del gruppo: ${app.base}`, personalLink(app, person, priv, 'io'));
+    case 'importa': return priv ? reply(importHelp, [[{ text: 'I miei dati su Letterboxd', url: EXPORT_URL }]]) : reply('Si fa in privato, bastano un paio di minuti:', [[{ text: 'Importa la watchlist', url: `https://t.me/${app.cfg.tg_bot}?start=importa` }]]);
     case 'entra': return reply(html(await approveLogin(app, arg, person)));
     case 'letterboxd': {
       const t = await linkNickname(app, person, cleanNick(arg), 'tg');

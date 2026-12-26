@@ -22,7 +22,7 @@
 - Non richiesti per ora: scelta della stanza, piattaforme di streaming, scelta casuale del film.
 - Nome mostrato ovunque: Arkanight WatchParty.
 - Grafica "Manifesto": tema Notte di base, Giallo a scelta con un pulsante.
-- Escluso: lettura automatica delle pagine watchlist (vietata dai termini di Letterboxd). L'archivio esportato ufficialmente è una scorciatoia facoltativa.
+- Escluso: lettura automatica delle pagine watchlist (vietata dai termini di Letterboxd). L'archivio esportato ufficialmente si importa mandando lo ZIP al bot Telegram o dal sito; il bot lavora 12 film al minuto e avvisa alla fine.
 
 **Approcci valutati.** Cloudflare Workers gratuito (scelto: sempre acceso, installazione da browser); bot sul PC (gli avvisi non partono a PC spento); GitHub Actions (troppo impreciso per avvisi a 30 minuti).
 
@@ -41,6 +41,7 @@
 | src/polls.js | votazione della data |
 | src/series.js | serate a puntate |
 | src/login.js | collegamento dei dispositivi |
+| src/import.js, public/watchlist.js | importazione della watchlist |
 | src/archive.js | voti, archivio, classifica |
 | src/web.js, src/setup.js | API del sito, calendario .ics, configurazione |
 | public/ | sito |

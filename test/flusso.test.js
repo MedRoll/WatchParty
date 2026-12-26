@@ -2,6 +2,7 @@ import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeWorld, day } from './mondo.js';
 import { SCHEMA } from '../src/db.js';
+import { deflateRawSync, crc32 } from 'node:zlib';
 
 let w;
 const last = (calls, end) => calls.filter((c) => c.path.endsWith(end)).at(-1);
@@ -231,7 +232,7 @@ test('aggiornamento: il database già in uso conserva le serate', async () => {
     const old = SCHEMA.map((x) => x.replace(/, tbd INTEGER DEFAULT 0, dc_chan[^)]*checked INTEGER DEFAULT 0/, '').replace(', src TEXT', '')); assert.notDeepEqual(old, SCHEMA);
     await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
     const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
-    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '6');
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '7');
   } finally { await w2.mf.dispose(); }
 });
 
@@ -461,4 +462,50 @@ test('dopo un aggiornamento i comandi nuovi si registrano da soli, una volta', w
   await w2.db.prepare("DELETE FROM kv WHERE k='cmds'").run();
   const c = await w2.since(() => w2.tick()); assert.ok(last(c, '/commands').body.some((x) => x.name === 'entra')); assert.ok(last(c, 'setMyCommands'));
   assert.ok(!last(await w2.since(() => w2.tick()), '/commands'));
+}));
+
+/** Un vero archivio ZIP, come quello di Letterboxd: file in cartelle, compressi, con le liste cancellate. */
+function zip(files) {
+  const local = [], central = []; let at = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const n = Buffer.from(name), raw = Buffer.from(text), z = deflateRawSync(raw), h = Buffer.alloc(30), c = Buffer.alloc(46);
+    h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(8, 8); h.writeUInt32LE(crc32(raw), 14); h.writeUInt32LE(z.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(n.length, 26);
+    c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(crc32(raw), 16); c.writeUInt32LE(z.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42);
+    local.push(h, n, z); central.push(c, n); at += 30 + n.length + z.length;
+  }
+  const cd = Buffer.concat(central), e = Buffer.alloc(22), k = Object.keys(files).length;
+  e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(k, 8); e.writeUInt16LE(k, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(at, 16);
+  return Buffer.concat([...local, cd, e]);
+}
+const WL = 'Date,Name,Year,Letterboxd URI\n2026-01-01,The Matrix,1999,x\n2026-01-02,Parasite,2019,x\n2026-01-03,"Titolo, ""strano""",1950,x\n';
+
+test('la watchlist arriva mandando lo ZIP al bot in privato', w2do('80000', async (w2) => {
+  await w2.tgMsg(3, '/serate');
+  assert.match(last(await w2.since(() => w2.tgMsg(3, '/importa')), 'sendMessage').body.reply_markup.inline_keyboard[0][0].url, /start=importa$/);
+  assert.match(last(await w2.since(() => w2.tgMsg(3, '/start importa', true)), 'sendMessage').body.text, /file ZIP/);
+  let c = await w2.since(() => w2.tgDoc(3, 'f1', 'letterboxd-mario-2026.zip', zip({ 'profile.csv': 'a,b\n', 'deleted/watchlist.csv': 'Name,Year\nAlien,1979\n', 'watchlist.csv': WL, 'watched.csv': 'Date,Name,Year\n1,Aliens,1986\n' })));
+  assert.match(last(c, 'sendMessage').body.text, /Ricevuto: 3 film/);
+  await w2.since(() => Promise.all([w2.minute(), w2.minute()])); await w2.minute();
+  const done = w2.calls.filter((x) => /^Fatto:/.test(x.body?.text || '')); assert.equal(done.length, 1, 'un solo avviso');
+  assert.equal(done[0].body.chat_id, 3); assert.match(done[0].body.text, /<b>2<\/b> film[\s\S]*Titolo, &quot;strano&quot;/);
+  const mine = await w2.api('films?tab=miei', await w2.token('tg', 3)); assert.deepEqual(mine.films.map((f) => f.title).sort(), ['Matrix', 'Parasite']);
+  await w2.minute(); assert.ok((await w2.api('films?tab=miei', await w2.token('tg', 3))).films.every((f) => f.runtime));
+  // solo il CSV va bene, ma non quello dei film visti
+  c = await w2.since(() => w2.tgDoc(3, 'f2', 'watched.csv', Buffer.from('Date,Name,Year\n1,Aliens,1986\n'))); assert.match(last(c, 'sendMessage').body.text, /già visti/);
+  c = await w2.since(() => w2.tgDoc(3, 'f3', 'watchlist.csv', Buffer.from('Date,Name,Year\n1,Aliens,1986\n'))); assert.match(last(c, 'sendMessage').body.text, /Ricevuto: 1 film/);
+  await w2.minute(); assert.equal((await w2.api('films?tab=miei', await w2.token('tg', 3))).films.length, 3);
+}));
+
+test('file sbagliati: risposta chiara, niente nella lista', w2do('80000', async (w2) => {
+  await w2.tgMsg(3, '/serate');
+  const say = async (...a) => last(await w2.since(() => w2.tgDoc(3, ...a)), 'sendMessage')?.body.text;
+  assert.match(await say('a', 'foto.pdf', Buffer.from('x')), /non so cosa fare/);
+  assert.match(await say('b', 'rotto.zip', Buffer.from('non è uno zip, ma ha un nome da zip')), /non è un archivio valido/);
+  assert.match(await say('c', 'altro.zip', zip({ 'ciao.txt': 'ciao' })), /non c'è la watchlist/);
+  const z = zip({ 'watchlist.csv': WL }); z.fill(0xff, 45, 70); assert.match(await say('d', 'corrotto.zip', z), /Non riesco a leggere/);
+  assert.match(await say('e', 'enorme.zip', Buffer.from('x'), true, { file_size: 3e7 }), /20 MB/);
+  assert.match(last(await w2.since(() => w2.tgDoc(99, 'g', 'watchlist.csv', Buffer.from(WL))), 'sendMessage').body.text, /Non ti riconosco/);
+  assert.equal(await say('f', 'watchlist.csv', Buffer.from(WL), false), undefined, 'nel gruppo i file si ignorano');
+  assert.equal((await row1(w2, 'SELECT COUNT(*) n FROM imports')).n, 0);
+  assert.equal((await row1(w2, "SELECT COUNT(*) n FROM kv WHERE k='last_error'")).n, 0, 'non sono errori del bot');
 }));

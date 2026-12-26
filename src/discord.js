@@ -206,6 +206,7 @@ function partyId(v) {
 
 /** Usato da entrambi i bot. */
 export async function linkNickname(app, person, nick, platform) {
+  const how = platform === 'tg' ? 'Per averla qui scrivimi /importa: basta mandarmi un file, una volta.' : 'Per averla qui apri il pulsante sotto e tocca "Importa da Letterboxd": si fa una volta.';
   const reachable = await checkNick(nick);
   const m = await setNickname(app, person, nick, platform);
   const id = m.merged ? m.id : person.id;
@@ -213,7 +214,7 @@ export async function linkNickname(app, person, nick, platform) {
   let t = `Collegato al profilo Letterboxd ${nick}. I film che segni nel diario spariranno da soli dalla tua lista.`;
   if (m.merged) t += '\nHo riconosciuto anche il tuo altro account: ora Discord e Telegram condividono la tua lista.';
   if (!reachable) t += '\nIn questo momento Letterboxd non risponde: riproverò da solo.';
-  t += '\n\nAttenzione: la tua watchlist NON arriva da sola, perché Letterboxd non permette ai bot di leggerla. Per averla qui apri il pulsante sotto e tocca "Importa da Letterboxd" (tutta insieme, una volta), oppure tocca le locandine dei film che vuoi vedere.';
+  t += '\n\nAttenzione: la tua watchlist NON arriva da sola, perché Letterboxd non permette ai bot di leggerla. ' + how + ' Se i film sono pochi, basta toccare le locandine.';
   return t;
 }
 
