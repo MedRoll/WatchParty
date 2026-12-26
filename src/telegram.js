@@ -4,8 +4,10 @@ import { personFor, logError, setCfg } from './db.js';
 import { catalog, filmFacts, filmName, getFilm, resolveFilm, setWish } from './films.js';
 import { cleanNick } from './letterboxd.js';
 import { adoptTgCard, answer, cancelParty, createParty, dayChoices, editable, isIdea, loadParty, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
-import { createdText, linkNickname } from './discord.js';
+import { cancelText, createdText, linkNickname, pollText } from './discord.js';
 import { tg } from './net.js';
+import { openPoll, parseOptions, vote } from './polls.js';
+import { rankingText, rate, rateTg } from './archive.js';
 
 export const TG_COMMANDS = [
   ['serata', 'Organizza una serata: /serata Alien domani 21:30'],
@@ -17,6 +19,9 @@ export const TG_COMMANDS = [
   ['letterboxd', 'Collega il profilo: /letterboxd nickname'],
   ['sposta', 'Cambia giorno o ora: /sposta domani 21:15'],
   ['annulla', 'Annulla una tua serata'],
+  ['vota', 'Fai votare la data: /vota Alien venerdì 21:30, sabato 21:00'],
+  ['serie', 'Una serata che si ripete, a puntate'],
+  ['classifica', 'Il nostro anno di serate'],
 ].map(([command, description]) => ({ command, description }));
 
 const btn = (text, callback_data) => ({ text: cut(text, 60), callback_data });
@@ -129,6 +134,15 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
       const me = await app.one(`SELECT p.* FROM accounts a JOIN people p ON p.id=a.person_id WHERE a.platform='tg' AND a.pid=?`, String(uid));
       return reply(html(t) + '\n\nOra scegli i film che vuoi vedere:', personalLink(app, me, priv, 'film'));
     }
+    case 'vota': {
+      const w = parseOptions(app, arg);
+      if (!w.title || w.options.length < 2) return reply('Scrivi il film e almeno due giorni, separati da virgole:\n<code>/vota Alien venerdì 21:30, sabato 21:00, domenica</code>\n\nPer una serie o un anime apri la votazione dal sito, con "Nuova serata".', personalLink(app, person, priv, 'io'));
+      const r = await resolveFilm(app, w.title);
+      if (!r.id) return reply(`Ci sono più film possibili: ${html(r.options.map(filmName).join(', '))}.\nRiscrivi il comando con l'anno, per esempio: <code>/vota ${html(filmName(r.options[0]))} venerdì 21:30, sabato</code>`);
+      return reply(html(pollText(await openPoll(app, { filmId: r.id, options: w.options, person }))));
+    }
+    case 'serie': return reply('Le serie a puntate si creano dal sito: "Nuova serata", poi "Non è un film", e spunta "Si ripete".', personalLink(app, person, priv, 'io'));
+    case 'classifica': return reply(await rankingText(app, person, { b: (x) => `<b>${html(x)}</b>`, e: html }), app.base ? [[{ text: 'Vedi tutto sul sito', url: `${app.base}/#visti` }]] : undefined);
     case 'annulla': case 'sposta': {
       const list = await editable(app, person);
       if (!list.length) return reply('Non hai serate da modificare. Può farlo solo chi le ha create o un amministratore.');
@@ -201,6 +215,17 @@ async function onButton(app, cb) {
       await toast({ yes: 'Segnato: ti interessa!', maybe: 'Segnato: forse.', no: 'Segnato: no.' }[a[1]]);
       return await refreshCards(app, p);
     }
+    if (kind === 'o') {
+      if (String(chat.id) === app.cfg.tg_chat) await app.run(`UPDATE parties SET tg_msg=?, tg_photo=? WHERE id=(SELECT party_id FROM options WHERE id=?) AND tg_msg IS NULL`, cb.message.message_id, cb.message.photo ? 1 : 0, +a[0]);
+      const v = await vote(app, +a[0], person);
+      await toast(v.on ? 'Voto registrato. Puoi sceglierne altri.' : 'Voto tolto.');
+      return await refreshCards(app, v.party);
+    }
+    if (kind === 'k') {
+      const p = await rate(app, +a[0], person, +a[1]), m = await rateTg(app, p);
+      await toast(`Hai dato ${a[1]} su 5`);
+      return await show(m.text, m.reply_markup.inline_keyboard);
+    }
     if (kind === 'w') {
       const r = await setWish(app, person, +a[0]);
       await toast(r.on ? `${filmName(r.film)} è nella tua lista` : `${filmName(r.film)} tolto dalla tua lista`);
@@ -217,10 +242,10 @@ async function onButton(app, cb) {
       own(a[1]);
       if (kind === 'x') {
         const p = await loadParty(app, +a[0]); await toast();
-        return await show(`Annullo <b>${html(p.title)}</b>, ${when(app, p)}? Avviserò il gruppo.`, [[btn('Sì, annulla la serata', `y:${p.id}:${a[1]}`)]]);
+        return await show(`Annullo <b>${html(p.title)}</b>, ${when(app, p)}? Avviserò il gruppo.`, p.rep_days ? [[btn('Salta solo questa volta', `y:${p.id}:${a[1]}`)], [btn('Ferma tutta la serie', `y:${p.id}:${a[1]}:s`)]] : [[btn('Sì, annulla la serata', `y:${p.id}:${a[1]}`)]]);
       }
-      await toast(); const p = await cancelParty(app, +a[0], person);
-      return await show(`Annullata: ${html(p.title)}.`);
+      await toast();
+      return await show(html(cancelText(app, await cancelParty(app, +a[0], person, { stop: a[2] === 's' }))));
     }
     if (kind === 'm') {
       own(a[3]); await toast();

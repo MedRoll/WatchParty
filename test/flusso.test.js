@@ -12,7 +12,7 @@ after(() => w.mf.dispose());
 test('configurazione: password, webhook, comandi', async () => {
   assert.equal((await w.post('/api/setup', { key: 'sbagliata' })).status, 401);
   assert.ok(last(w.calls, 'setWebhook').body.url === 'https://wp.test/telegram');
-  assert.equal(last(w.calls, '/guilds/70000/commands').body.length, 9);
+  assert.equal(last(w.calls, '/guilds/70000/commands').body.length, 12);
   const kv = Object.fromEntries((await w.db.prepare('SELECT * FROM kv').all()).results.map((r) => [r.k, r.v]));
   assert.equal(kv.tg_chat, '-500'); assert.equal(kv.tg_code, '');
 });
@@ -228,10 +228,10 @@ test('Telegram: spostare con un orario preciso, o solo il giorno', async () => {
 test('aggiornamento: il database già in uso conserva le serate', async () => {
   const w2 = await makeWorld();
   try {
-    const old = SCHEMA.map((x) => x.replace(', tbd INTEGER DEFAULT 0, dc_chan TEXT, kind TEXT, poster TEXT', '')); assert.notDeepEqual(old, SCHEMA);
+    const old = SCHEMA.map((x) => x.replace(/, tbd INTEGER DEFAULT 0, dc_chan[^)]*checked INTEGER DEFAULT 0/, '').replace(', src TEXT', '')); assert.notDeepEqual(old, SCHEMA);
     await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
     const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
-    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '4');
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '5');
   } finally { await w2.mf.dispose(); }
 });
 
@@ -297,13 +297,13 @@ test('dal forum al sito: post vecchi in silenzio, post nuovi con scheda, date ri
     const later = w2.addPost('Matrix', 'quando volete', '1', { ago: 0, user: 53, nth: 2 }), gone = w2.addPost('Boh', 'mah', '3', { ago: 0, user: 53, nth: 3 });
     await w2.tick(); s = await w2.api('state', t); assert.equal(s.ideas.length, 3);
     later.msg.content = `facciamo il ${dmy(6)}`; later.msg.edited_timestamp = new Date().toISOString(); gone.msg = null;
-    await w2.db.prepare('UPDATE posts SET checked=0').run(); for (let i = 0; i < 3; i++) await w2.tick();
+    await w2.db.prepare('UPDATE parties SET checked=0').run(); for (let i = 0; i < 3; i++) await w2.tick();
     s = await w2.api('state', t); assert.ok(s.parties.some((p) => p.title === 'Matrix (1999)' && p.date === day(6))); assert.deepEqual(s.ideas.map((p) => p.title), ['Black Clover Ep 179']);
 
     // nel post cambia solo l'ora: il giorno spostato dal sito non viene toccato
     await w2.api('move', await w2.token('dc', 51), { party: s.parties.find((p) => p.title.startsWith('Parasite')).id, date: day(7), time: '20:00' });
     film.msg.content = `Tocca esserci! ${dmy(2)} alle 22:15`; film.msg.edited_timestamp = new Date().toISOString();
-    await w2.db.prepare('UPDATE posts SET checked=0').run(); for (let i = 0; i < 3; i++) await w2.tick();
+    await w2.db.prepare('UPDATE parties SET checked=0').run(); for (let i = 0; i < 3; i++) await w2.tick();
     s = await w2.api('state', t); assert.deepEqual(s.parties.filter((p) => p.title.startsWith('Parasite')).map((p) => [p.date, p.time]), [[day(7), '22:15']]);
     // etichetta corretta dopo: ora entra
     other.applied_tags = ['3']; await w2.tick(); s = await w2.api('state', t); assert.deepEqual(s.ideas.map((p) => p.title), ['Arkaraoke', 'Black Clover Ep 179']);
@@ -319,4 +319,109 @@ test('dal forum al sito: post vecchi in silenzio, post nuovi con scheda, date ri
     const st = await (await w2.post('/api/setup', { key: 'chiave-di-prova' })).json(); assert.match(st.discord.forum.last.error, /giù/); assert.equal(st.discord.forum.reads, true);
     const ok = await (await w2.post('/api/setup', { key: 'chiave-di-prova', action: 'sync' })).json(); assert.equal(ok.discord.forum.last.error, undefined);
   } finally { await w2.mf.dispose(); }
+});
+
+const NOW = () => Math.floor(Date.now() / 1000);
+const w2do = (channel, fn) => async () => { const w2 = await makeWorld(); try { await w2.setup(channel); await fn(w2); } finally { await w2.mf.dispose(); } };
+const row1 = (w2, sql) => w2.db.prepare(sql).first();
+
+test('chi aveva il film in lista viene avvisato per nome, chi organizza no', w2do('80000', async (w2) => {
+  for (const u of [10, 11]) await w2.cmd(u, 'aggiungi', { film: 'id:348' });
+  await w2.tgMsg(3, '/aggiungi https://www.themoviedb.org/movie/348');
+  const c = await w2.since(() => w2.cmd(10, 'serata', { film: 'id:348', giorno: day(2), ora: '21:30' }));
+  const m = last(c, '/channels/80000/messages').body;
+  assert.match(m.content, /Volevate vederlo: <@11>$/); assert.deepEqual(m.allowed_mentions, { parse: ['everyone'], users: ['11'] });
+  assert.match(last(c, 'sendMessage').body.text, /Volevate vedere <b>Alien<\/b>: <a href="tg:\/\/user\?id=3">Tele3/);
+  const d = await w2.since(() => w2.cmd(10, 'serata', { film: 'id:603', giorno: day(2), ora: '21:30' })); assert.ok(!d.some((x) => /Volevate/.test(x.body?.text || ''))); assert.doesNotMatch(last(d, '/channels/80000/messages').body.content, /Volevate/);
+}));
+
+test('votazione della data: voti da ovunque, pareggio al giorno più vicino, chiusura da sola', w2do('82000', async (w2) => {
+  let c = await w2.since(() => w2.tgMsg(2, `/vota Alien (1979) ${day(3).slice(8)}/${day(3).slice(5, 7)} 21:30, ${day(4).slice(8)}/${day(4).slice(5, 7)} 21:00, ${day(5).slice(8)}/${day(5).slice(5, 7)}`));
+  const post = last(c, '/channels/82000/threads').body; assert.match(post.name, /data da votare$/); assert.equal(post.message.components[0].components.length, 3); assert.match(post.message.content, /Votate la data/);
+  assert.ok(!last(c, '/scheduled-events')); assert.equal(last(c, 'sendPhoto').body.reply_markup.inline_keyboard.length, 3);
+  const o = (await w2.db.prepare('SELECT id FROM options ORDER BY starts').all()).results.map((x) => x.id), t = await w2.token('tg', 2);
+  let r = await w2.dc(10, 3, { custom_id: `o:${o[1]}` }); assert.equal(r.type, 7); assert.match(r.data.components[0].components[1].label, /21:00 \(1\)$/);
+  await w2.tgPress(2, `o:${o[1]}`); await w2.tgPress(2, `o:${o[0]}`); await w2.tgPress(3, `o:${o[0]}`);
+  await w2.tgPress(3, `o:${o[2]}`); await w2.tgPress(3, `o:${o[2]}`); // messo e tolto
+  let s = await w2.api('state', t); assert.deepEqual(s.ideas[0].poll.options.map((x) => [x.n, x.mine]), [[2, true], [2, true], [0, false]]); assert.equal(s.ideas[0].count.yes, 3); assert.equal(s.ideas[0].poll.options[2].time, null);
+  assert.equal((await w2.api('state')).ideas[0].poll.options[0].names, null);
+  assert.match((await w2.api('poll/close', await w2.token('dc', 10), { party: 1 })).error, /solo chi ha creato/);
+  await w2.tick(); assert.equal((await w2.api('state', t)).parties.length, 0, 'non si chiude prima del tempo');
+  await w2.reset(1, `poll_end=${NOW() - 5}`); c = await w2.since(() => Promise.all([w2.tick(), w2.tick()]));
+  assert.equal(c.filter((x) => /Votazione chiusa, 2 voti/.test(JSON.stringify(x.body))).length, 2, 'un avviso per piattaforma');
+  s = await w2.api('state', t); assert.deepEqual([s.parties[0].date, s.parties[0].time, s.ideas.length], [day(3), '21:30', 0]); assert.ok(last(c, '/scheduled-events'));
+  assert.match(c.find((x) => x.body?.name && x.method === 'PATCH').body.name, /21:30$/);
+  assert.match((await w2.api('vote', t, { option: o[0] })).error, /chiusa/);
+}));
+
+test('votazione: errori chiari, titoli con virgole, nessun voto, data fissata a mano', w2do('80000', async (w2) => {
+  let c = await w2.since(() => w2.cmd(10, 'vota', { film: 'id:348', date: 'boh, domani 21:30' })); assert.match(JSON.stringify(c), /./) ;
+  assert.match((await w2.cmd(10, 'vota', { film: 'id:348', date: 'boh, domani 21:30' })).data.content, /Non capisco "boh"/);
+  c = await w2.since(() => w2.cmd(10, 'vota', { film: 'id:348', date: 'domani 21:30' })); assert.match(last(c, '@original').body.content, /almeno due giorni/);
+  const t = await w2.token('dc', 10), op = (...d) => d.map((n) => ({ date: day(n), time: '21:00' }));
+  assert.match((await w2.api('poll', t, { film: 348, options: op(1, 2, 3, 4, 5, 6) })).error, /cinque/); assert.match((await w2.api('poll', t, { film: 348, options: op(2, 2) })).error, /almeno due/);
+  let s = await w2.api('poll', t, { title: 'Attack on Titan', kind: 'anime', options: op(4, 6), hours: 48 }); const id = s.created; assert.equal(s.ideas[0].kind, 'anime');
+  c = await w2.since(() => w2.api('poll/close', t, { party: id })); assert.match(last(c, '/channels/80000/messages').body.content, /Nessuno ha votato/); s = await w2.api('state', t); assert.equal(s.ideas[0].poll, null);
+  s = await w2.api('poll', t, { party: id, options: op(5, 7) }); assert.deepEqual(s.ideas[0].poll.options.map((x) => x.date), [day(5), day(7)]);
+  s = await w2.api('move', t, { party: id, date: day(8), time: '20:00' }); assert.equal(s.parties.find((p) => p.id === id).poll, null); assert.equal(s.ideas.length, 0);
+  const { parseOptions } = await import('../src/polls.js'), app = { now: NOW(), tz: 'Europe/Rome' };
+  const w = parseOptions(app, 'Il buono, il brutto, il cattivo venerdì 21:30, sabato alle 21'); assert.equal(w.title, 'Il buono, il brutto, il cattivo'); assert.equal(w.options.length, 2);
+}));
+
+test('serie: la prossima puntata nasce da sola, si salta, si ferma, finisce', w2do('82000', async (w2) => {
+  let c = await w2.since(() => w2.cmd(10, 'serie', { titolo: 'Black Clover', tipo: 'anime', giorno: day(2), ora: '21:30', episodio: 179, per_volta: 2, ultimo: 183 }));
+  const post = last(c, '/channels/82000/threads').body; assert.match(post.name, /^Black Clover, ogni \S+ 21:30$/); assert.match(post.message.embeds[0].title, /episodi 179-180/); assert.match(post.message.embeds[0].description, /ogni /);
+  await w2.tgPress(2, 'r:1:yes'); await w2.tgPress(3, 'r:1:no');
+  const slot = (await row1(w2, 'SELECT rep_at FROM parties WHERE id=1')).rep_at, thread = (await row1(w2, 'SELECT dc_chan FROM parties WHERE id=1')).dc_chan;
+  // questa volta era stata anticipata: la successiva torna all'orario fisso
+  await w2.reset(1, `starts=${NOW() - 5 * 3600}, r_30=1`); c = await w2.since(() => Promise.all([w2.tick(), w2.tick()]));
+  let p = await row1(w2, 'SELECT * FROM parties WHERE id=2'); assert.deepEqual([p.ep, p.ep_n, p.dc_chan], [181, 2, thread]); assert.ok(Math.abs(p.starts - slot - 7 * 86400) <= 3600);
+  assert.equal((await row1(w2, 'SELECT COUNT(*) n FROM parties')).n, 2); assert.ok(!last(c, '/channels/82000/threads'), 'continua nello stesso post'); assert.match(last(c, `/channels/${thread}/messages`).body.content, /<@10> Prossimo appuntamento/);
+  assert.deepEqual((await w2.db.prepare('SELECT answer FROM rsvps WHERE party_id=2').all()).results.map((x) => x.answer), ['yes', 'yes'], 'chi seguiva resta, chi aveva detto no no');
+  const t = await w2.token('dc', 10); let s = await w2.api('state', t); assert.match(s.parties.at(-1).title, /episodi 181-182/); assert.match(s.parties.at(-1).rhythm, /^ogni /);
+  // saltata: stesso episodio la volta dopo
+  c = await w2.since(() => w2.cmd(10, 'annulla', { serata: '2' })); assert.match(last(c, '@original').body.content, /Saltata[\s\S]*La prossima/); assert.ok(c.some((x) => /si salta/.test(x.body?.content || '')));
+  p = await row1(w2, 'SELECT * FROM parties WHERE id=3'); assert.equal(p.ep, 181);
+  // l'ultima è più corta, poi la serie finisce
+  await w2.reset(3, `starts=${NOW() - 5 * 3600}`); await w2.tick(); p = await row1(w2, 'SELECT * FROM parties WHERE id=4'); assert.deepEqual([p.ep, p.ep_n], [183, 1]);
+  await w2.reset(4, `starts=${NOW() - 6 * 3600}`); await w2.tick(); assert.equal(await row1(w2, 'SELECT * FROM parties WHERE id=5'), null);
+  // fermata
+  s = await w2.api('party', t, { title: 'Harry Potter', kind: 'serie tv', date: day(1), time: '21:00', rep: { days: 7 } }); await w2.api('cancel', t, { party: s.created, stop: true }); assert.equal((await w2.api('state', t)).parties.filter((x) => !x.off && /Harry/.test(x.title)).length, 0);
+  assert.match((await w2.api('party', t, { title: 'X', kind: 'anime', date: day(1), time: '21:00', rep: { days: 3 } })).error, /si ripete/);
+}));
+
+test('reazioni: contano come interesse, si tolgono, non scavalcano le risposte', w2do('82000', async (w2) => {
+  await new Promise((r) => setTimeout(r, 1100));
+  const t = w2.addPost('Parasite', 'dai!', '1', { ago: 0, user: 51 }); await w2.tick();
+  await w2.dc(61, 3, { custom_id: 'r:1:no' });
+  w2.reactions[t.id] = { '❤️': [60, 61, 62], '✅': [62, 63], '❌': [64], '😂': [65] };
+  const c = await w2.since(() => w2.tick());
+  const get = async () => { const s = await w2.api('state', await w2.token('dc', 51)); return s.ideas[0].names.yes; };
+  assert.deepEqual(await get(), ['Autore 51', 'Reatt 60', 'Reatt 62', 'Reatt 63']); assert.ok(c.some((x) => x.path.endsWith('editMessageCaption')), 'le schede si aggiornano');
+  w2.reactions[t.id] = { '❤️': [60] }; await w2.db.prepare('UPDATE parties SET checked=0').run(); await w2.tick(); assert.deepEqual(await get(), ['Autore 51', 'Reatt 60']);
+  await w2.db.prepare('UPDATE parties SET checked=0').run(); assert.ok(!(await w2.since(() => w2.tick())).some((x) => x.path.endsWith('editMessageCaption')), 'se non cambia nulla non tocca le schede');
+}));
+
+test('voti, archivio e classifica', w2do('80000', async (w2) => {
+  await w2.cmd(11, 'aggiungi', { film: 'id:348' }); await w2.cmd(10, 'serata', { film: 'id:348', giorno: day(1), ora: '21:30' }); await w2.tgPress(2, 'r:1:yes');
+  const t = await w2.token('dc', 10); assert.match((await w2.api('rate', t, { party: 1, stars: 5 })).error, /dopo aver visto/);
+  await w2.reset(1, `starts=${NOW() - 30 * 3600}, ended=1`);
+  if (+new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', hourCycle: 'h23' }).format(new Date()) >= 10) {
+    const c = await w2.since(() => Promise.all([w2.tick(), w2.tick()])); const q = c.filter((x) => /Com'era/.test(JSON.stringify(x.body || ''))); assert.equal(q.length, 2, 'una domanda per piattaforma');
+    assert.match(q.find((x) => x.host === 'discord.com').body.content, /<@10>/); assert.match(q.find((x) => x.host !== 'discord.com').body.text, /user\?id=2/);
+  }
+  const r = await w2.dc(11, 3, { custom_id: 'k:1:4' }); assert.match(r.data.content, /Media 4 su 5, 1 voto/);
+  assert.equal((await row1(w2, 'SELECT COUNT(*) n FROM wishes')).n, 0, 'chi vota ha visto: il film esce dalla sua lista');
+  const c = await w2.since(() => w2.tgPress(2, 'k:1:5')); assert.match(last(c, 'editMessageText').body.text, /Media 4,5 su 5, 2 voti/);
+  const y = +day(-1).slice(0, 4), a = await w2.api('archive?year=' + new Date(Date.now() - 30 * 36e5).getFullYear(), t); assert.ok(y);
+  assert.deepEqual(a.parties.map((p) => [p.title, p.avg, p.votes, p.mine]), [['Alien', 4.5, 2, 0]]); assert.equal(a.stats.hours, 2); assert.equal(a.stats.hosts[0].name, 'Disc10'); assert.equal(a.stats.regulars.length, 3);
+  const anon = await w2.api('archive?year=' + a.year); assert.deepEqual([anon.stats.hosts, anon.stats.regulars, anon.parties[0].names, anon.parties[0].host], [[], [], null, null]); assert.equal(anon.stats.best[0].title, 'Alien');
+  assert.equal((await w2.api('rate', t, { party: 1, stars: 3, year: a.year })).parties[0].avg, 4);
+  if (a.year === new Date().getFullYear()) { assert.match((await w2.cmd(10, 'classifica')).data.embeds[0].description, /I più amati\*\*\n1\. Alien, 4 su 5/); assert.match(last(await w2.since(() => w2.tgMsg(2, '/classifica')), 'sendMessage').body.text, /Chi organizza/); }
+  // non si è fatta: tolta dall'archivio in silenzio
+  const q = await w2.since(() => w2.api('cancel', t, { party: 1 })); assert.equal(q.filter((x) => x.host !== 'api.themoviedb.org').length, 0); assert.equal((await w2.api('archive?year=' + a.year, t)).parties.length, 0);
+}));
+
+test('il calendario avvisa che gli orari sono indicativi', async () => {
+  assert.match((await (await w.mf.dispatchFetch(w.base + '/calendario.ics')).text()).replace(/\r\n /g, ''), /DESCRIPTION:Gli orari sono indicativi e possono subire variazioni/);
 });

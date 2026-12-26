@@ -54,7 +54,24 @@ Se il gruppo Telegram è numeroso, rendi il bot amministratore: riconosce i memb
 | `/calendario` | Apre il calendario |
 | `/letterboxd` | Collega il profilo col solo nickname |
 | `/sposta` | Cambia giorno, ora o entrambi. Su Telegram anche `/sposta 21:15` o `/sposta domani 21:15` |
+| `/vota` | Fa votare la data. Su Telegram: `/vota Alien venerdì 21:30, sabato 21:00, domenica` |
+| `/serie` | Una serata a puntate che si ripete (su Telegram si crea dal sito) |
+| `/classifica` | Il vostro anno: film più amati, chi organizza, ore insieme |
 | `/annulla` | Annulla una serata. Come `/sposta`, è per chi l'ha creata e per gli amministratori |
+
+## Votazione della data
+
+È facoltativa: in "Nuova serata" scegli "Facciamo votare" e proponi da due a cinque giorni. Ognuno vota tutti i giorni in cui può, da Discord, Telegram o sito. Alla scadenza vince il più votato (a parità, il più vicino) e la serata va in calendario da sola. Si può aprire anche su una proposta senza data.
+
+## Serie a puntate
+
+In "Nuova serata" premi "Non è un film", scegli Serie TV o Anime e spunta "Si ripete, a puntate". Finita una serata nasce la successiva, con l'episodio che avanza. Chi seguiva resta tra gli interessati. Si può saltare una volta o fermare tutta la serie.
+
+## Voti e archivio
+
+La mattina dopo, dalle 10, il bot chiede un voto da 1 a 5. La pagina **Visti** raccoglie le serate concluse, i voti e la classifica dell'anno. Chi vota un film lo toglie dalla propria lista dei desideri. Se una serata non si è fatta, chi l'ha creata la toglie da lì.
+
+Le ore e le presenze contano chi ha risposto "Mi interessa" o ha votato.
 
 ## Ora da decidere
 
@@ -72,9 +89,14 @@ Funziona anche al contrario. Ogni 5 minuti il bot guarda i post scritti a mano n
 - Al bot servono i permessi "Leggere la cronologia dei messaggi" e "Message Content Intent". Il secondo prova ad attivarlo da solo `/setup`, che avvisa se non ci riesce.
 
 
+## Reazioni su Discord
+
+Cuori, spunte, pollici in su e simili sul post di una serata valgono come "Mi interessa". Il bot le rilegge a rotazione, di solito entro 10-20 minuti. Le risposte date con i pulsanti hanno la precedenza, e togliendo la reazione si toglie l'interesse. Le emoji personalizzate del server non contano.
+
 ## Avvisi
 
 - Alla creazione, alle 10 del giorno stesso, circa 30 minuti prima, e a ogni spostamento o annullamento.
+- Alla creazione viene menzionato chi aveva quel film nella propria lista.
 - Trenta minuti prima viene menzionato chi ha risposto "Mi interessa" o "Forse".
 - Chi preme "Mi interessa" sull'evento Discord riceve anche l'avviso di inizio.
 

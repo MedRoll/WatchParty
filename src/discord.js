@@ -5,6 +5,8 @@ import { catalog, filmFacts, filmName, resolveFilm, searchFilms, setWish } from 
 import { checkNick, cleanNick, syncDiary } from './letterboxd.js';
 import { answer, cancelParty, createParty, dayChoices, dcCard, editable, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
 import { dc } from './net.js';
+import { openPoll, parseOptions, vote } from './polls.js';
+import { rankingText, rate, rateDc } from './archive.js';
 
 const S = 3; // opzione di testo
 const film = { type: S, name: 'film', description: 'Titolo, oppure link di Letterboxd, IMDb o TMDB', required: true, autocomplete: true };
@@ -20,7 +22,16 @@ export const COMMANDS = [
   { name: 'calendario', description: 'Apri il calendario delle serate' },
   { name: 'letterboxd', description: 'Collega il tuo profilo Letterboxd (solo nickname)', options: [{ type: S, name: 'nickname', description: 'Il tuo nickname su Letterboxd', required: true }] },
   { name: 'sposta', description: 'Cambia giorno o ora di una tua serata: quello che lasci vuoto resta uguale', options: [serata, { ...giorno, required: false }, { ...ora, description: 'Per esempio 21:30, oppure "Ora da decidere"' }] },
-  { name: 'annulla', description: 'Annulla una tua serata', options: [serata] },
+  { name: 'annulla', description: 'Annulla una tua serata', options: [serata, { type: 5, name: 'tutta_la_serie', description: 'Per le serie a puntate: ferma anche le prossime' }] },
+  { name: 'vota', description: 'Fai votare la data al gruppo', options: [film, { type: S, name: 'date', description: 'Da 2 a 5 giorni: venerdì 21:30, sabato 21:00, domenica', required: true, max_length: 200 }, { type: 4, name: 'ore', description: 'Per quante ore si vota (24 se lo lasci vuoto)', choices: [6, 12, 24, 48, 72].map((n) => ({ name: `${n} ore`, value: n })) }] },
+  { name: 'serie', description: 'Una serata che si ripete, con gli episodi che avanzano da soli', options: [
+    { type: S, name: 'titolo', description: 'Per esempio Black Clover', required: true, max_length: 100 },
+    { type: S, name: 'tipo', description: 'Serie TV o anime', required: true, choices: [{ name: 'Serie TV', value: 'serie tv' }, { name: 'Anime', value: 'anime' }] },
+    { ...giorno, description: 'Il primo appuntamento' }, { ...ora },
+    { type: 4, name: 'ogni', description: 'Ogni quanto si ripete (una settimana se lo lasci vuoto)', choices: [{ name: 'Ogni settimana', value: 7 }, { name: 'Ogni due settimane', value: 14 }, { name: 'Ogni giorno', value: 1 }] },
+    { type: 4, name: 'episodio', description: 'Da quale episodio partite', min_value: 1 }, { type: 4, name: 'per_volta', description: 'Quanti episodi per serata', min_value: 1, max_value: 24 }, { type: 4, name: 'ultimo', description: "L'ultimo episodio: poi la serie si ferma", min_value: 1 },
+  ].sort((a, b) => !!b.required - !!a.required) },
+  { name: 'classifica', description: "Il vostro anno: film più amati, chi organizza, ore insieme" },
 ].map((c) => ({ type: 1, ...c }));
 
 const hex = (s) => Uint8Array.from(s.match(/../g) || [], (h) => parseInt(h, 16));
@@ -166,9 +177,24 @@ async function command(app, i, person) {
         return { content: `Fatto: ${p.title} ora è ${when(app, p)}. Ho avvisato il gruppo.` };
       });
     }
-    case 'annulla': return later(app, i, async () => ({ content: `Annullata: ${(await cancelParty(app, partyId(o.serata), person)).title}. Ho avvisato il gruppo.` }));
+    case 'annulla': return later(app, i, async () => ({ content: cancelText(app, await cancelParty(app, partyId(o.serata), person, { stop: o.tutta_la_serie })) }));
+    case 'vota': {
+      const w = parseOptions(app, o.date);
+      if (w.title) throw new UserError(`Non capisco "${w.title}". Scrivi i giorni separati da virgole: venerdì 21:30, sabato 21:00, domenica.`);
+      return later(app, i, async () => ({ content: pollText(await openPoll(app, { filmId: await oneFilm(app, o.film), options: w.options, hours: o.ore, person })) }));
+    }
+    case 'serie': {
+      const date = readDay(app, o.giorno), time = needTime(o.ora);
+      return later(app, i, async () => ({ content: createdText(app, await createParty(app, { title: o.titolo, kind: o.tipo, date, time, person, rep: { days: o.ogni || 7, ep: o.episodio, n: o.per_volta, last: o.ultimo } })) }));
+    }
+    case 'classifica': return { type: 4, data: { embeds: [{ color: 0xffcf2e, description: (await rankingText(app, person, { b: (x) => `**${x}**`, e: md })).slice(0, 4000), ...(app.base ? { title: 'Classifica', url: `${app.base}/#visti` } : {}) }] } };
   }
   throw new UserError('Comando sconosciuto.');
+}
+export const pollText = (r) => (r.existed ? 'La votazione per questo film è già aperta.' : r.sent ? 'Votazione aperta: ho avvisato il gruppo.' : "La votazione è salvata, ma l'annuncio non è partito: controlla la pagina di configurazione.");
+export function cancelText(app, p) {
+  if (p.next) return `Saltata: ${p.title}. La prossima è ${when(app, p.next)}. Per fermare tutta la serie annullala dal sito.`;
+  return `Annullata: ${p.title}. Ho avvisato il gruppo.`;
 }
 function partyId(v) {
   if (!/^\d+$/.test(v)) throw new UserError("Scegli la serata dall'elenco che compare mentre scrivi.");
@@ -220,6 +246,12 @@ async function component(app, i, person) {
     app.wait(refreshCards(app, p, 'dc'));
     return { type: 7, data: dcCard(app, p) };
   }
+  if (kind === 'o') {
+    const v = await vote(app, +a, person);
+    app.wait(refreshCards(app, v.party, 'dc'));
+    return { type: 7, data: dcCard(app, v.party) };
+  }
+  if (kind === 'k') return { type: 7, data: await rateDc(app, await rate(app, +a, person, +rest[0])) };
   if (kind === 'p') return { type: 7, data: await filmPage(app, Math.max(0, +a), rest.join(':')) };
   if (kind === 'w') {
     const r = await setWish(app, person, +i.data.values[0]);

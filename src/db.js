@@ -9,25 +9,33 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS wishes(film_id INTEGER, person_id INTEGER, PRIMARY KEY(film_id,person_id)) WITHOUT ROWID`,
   `CREATE INDEX IF NOT EXISTS wishes_person ON wishes(person_id)`,
   `CREATE TABLE IF NOT EXISTS seen(person_id INTEGER, film_id INTEGER, day TEXT, PRIMARY KEY(person_id,film_id,day)) WITHOUT ROWID`,
-  `CREATE TABLE IF NOT EXISTS parties(id INTEGER PRIMARY KEY, film_id INTEGER, title TEXT NOT NULL, starts INTEGER NOT NULL, note TEXT, host INTEGER, status TEXT DEFAULT 'on', created INTEGER, changed INTEGER, seq INTEGER DEFAULT 0, r_am INTEGER DEFAULT 0, r_30 INTEGER DEFAULT 0, started INTEGER DEFAULT 0, ended INTEGER DEFAULT 0, dc_msg TEXT, dc_event TEXT, tg_msg INTEGER, tg_photo INTEGER DEFAULT 0, tbd INTEGER DEFAULT 0, dc_chan TEXT, kind TEXT, poster TEXT)`,
+  `CREATE TABLE IF NOT EXISTS parties(id INTEGER PRIMARY KEY, film_id INTEGER, title TEXT NOT NULL, starts INTEGER NOT NULL, note TEXT, host INTEGER, status TEXT DEFAULT 'on', created INTEGER, changed INTEGER, seq INTEGER DEFAULT 0, r_am INTEGER DEFAULT 0, r_30 INTEGER DEFAULT 0, started INTEGER DEFAULT 0, ended INTEGER DEFAULT 0, dc_msg TEXT, dc_event TEXT, tg_msg INTEGER, tg_photo INTEGER DEFAULT 0, tbd INTEGER DEFAULT 0, dc_chan TEXT, kind TEXT, poster TEXT, poll_end INTEGER, rep_days INTEGER, rep_at INTEGER, ep INTEGER, ep_n INTEGER, ep_last INTEGER, r_vote INTEGER DEFAULT 0, checked INTEGER DEFAULT 0)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS parties_unique ON parties(title,starts) WHERE status='on'`,
   `CREATE INDEX IF NOT EXISTS parties_starts ON parties(starts)`,
-  `CREATE TABLE IF NOT EXISTS rsvps(party_id INTEGER, person_id INTEGER, answer TEXT, PRIMARY KEY(party_id,person_id)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS rsvps(party_id INTEGER, person_id INTEGER, answer TEXT, src TEXT, PRIMARY KEY(party_id,person_id)) WITHOUT ROWID`,
+  // Votazione della data: i giorni possibili e chi li ha scelti
+  `CREATE TABLE IF NOT EXISTS options(id INTEGER PRIMARY KEY, party_id INTEGER NOT NULL, starts INTEGER NOT NULL, tbd INTEGER DEFAULT 0, UNIQUE(party_id,starts))`,
+  `CREATE TABLE IF NOT EXISTS votes(option_id INTEGER, person_id INTEGER, PRIMARY KEY(option_id,person_id)) WITHOUT ROWID`,
+  `CREATE TABLE IF NOT EXISTS ratings(party_id INTEGER, person_id INTEGER, stars INTEGER NOT NULL, PRIMARY KEY(party_id,person_id)) WITHOUT ROWID`,
   // Post scritti a mano nel forum Discord, già visti dal bot
   `CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY, party_id INTEGER, checked INTEGER DEFAULT 0, said TEXT)`,
   `CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY, person_id INTEGER, title TEXT, year INTEGER, failed INTEGER DEFAULT 0, UNIQUE(person_id,title,year))`,
 ];
 
+/** Colonne aggiunte dopo la prima versione: chi aggiorna conserva tutti i dati. */
+const ADDED = {
+  parties: ['tbd INTEGER DEFAULT 0', 'dc_chan TEXT', 'kind TEXT', 'poster TEXT', 'poll_end INTEGER', 'rep_days INTEGER', 'rep_at INTEGER', 'ep INTEGER', 'ep_n INTEGER', 'ep_last INTEGER', 'r_vote INTEGER DEFAULT 0', 'checked INTEGER DEFAULT 0'],
+  rsvps: ['src TEXT'],
+};
 let schemaOk = false;
 export async function ensureSchema(env) {
   if (schemaOk) return;
   const row = await env.DB.prepare(`SELECT v FROM kv WHERE k='schema'`).first().catch(() => null);
-  if (row?.v !== '4') {
-    // Dalle versioni precedenti: si aggiungono solo le colonne nuove, i dati restano.
-    if (row) for (const col of ['tbd INTEGER DEFAULT 0', 'dc_chan TEXT', 'kind TEXT', 'poster TEXT']) {
-      await env.DB.prepare(`ALTER TABLE parties ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
+  if (row?.v !== '5') {
+    if (row) for (const [table, cols] of Object.entries(ADDED)) for (const col of cols) {
+      await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
     }
-    await env.DB.batch([...SCHEMA, `INSERT INTO kv VALUES('schema','4') ON CONFLICT(k) DO UPDATE SET v='4'`].map((s) => env.DB.prepare(s)));
+    await env.DB.batch([...SCHEMA, `INSERT INTO kv VALUES('schema','5') ON CONFLICT(k) DO UPDATE SET v='5'`].map((s) => env.DB.prepare(s)));
   }
   schemaOk = true;
 }
@@ -78,6 +86,23 @@ export async function personFor(app, platform, pid, name, admin) {
   return p;
 }
 
+/** Come personFor, ma per molti account Discord insieme: poche query, per i limiti del piano gratuito. */
+export async function peopleFor(app, users) {
+  if (!users.length) return [];
+  const ids = async () => new Map((await app.all(`SELECT pid, person_id FROM accounts WHERE platform='dc' AND pid IN (SELECT value FROM json_each(?))`, JSON.stringify(users.map((u) => u.pid)))).map((r) => [r.pid, r.person_id]));
+  let known = await ids();
+  const fresh = users.filter((u) => !known.has(u.pid)).map((u) => ({ ...u, token: randomHex() }));
+  if (fresh.length) {
+    const js = JSON.stringify(fresh);
+    await app.env.DB.batch([
+      app.q(`INSERT INTO people(name,token) SELECT value->>'name', value->>'token' FROM json_each(?)`, js),
+      app.q(`INSERT OR IGNORE INTO accounts(platform,pid,person_id,name) SELECT 'dc', j.value->>'pid', p.id, p.name FROM json_each(?) j JOIN people p ON p.token=j.value->>'token'`, js),
+    ]);
+    known = await ids();
+  }
+  return users.map((u) => known.get(u.pid));
+}
+
 export const personByToken = (app, token) => token ? app.one(
   `SELECT p.*, COALESCE((SELECT MAX(admin) FROM accounts WHERE person_id=p.id),0) admin FROM people p WHERE token=?`, token) : null;
 
@@ -95,6 +120,9 @@ export async function setNickname(app, person, nick, platform) {
     app.q(`UPDATE OR IGNORE wishes SET person_id=? WHERE person_id=?`, b, a),
     app.q(`DELETE FROM wishes WHERE person_id=?`, a),
     app.q(`UPDATE OR REPLACE rsvps SET person_id=? WHERE person_id=?`, b, a),
+    app.q(`UPDATE OR IGNORE votes SET person_id=? WHERE person_id=?`, b, a),
+    app.q(`DELETE FROM votes WHERE person_id=?`, a),
+    app.q(`UPDATE OR REPLACE ratings SET person_id=? WHERE person_id=?`, b, a),
     app.q(`UPDATE OR IGNORE seen SET person_id=? WHERE person_id=?`, b, a),
     app.q(`DELETE FROM seen WHERE person_id=?`, a),
     app.q(`UPDATE OR IGNORE imports SET person_id=? WHERE person_id=?`, b, a),

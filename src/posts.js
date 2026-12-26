@@ -1,9 +1,9 @@
 // Proposte scritte a mano nel forum Discord -> sito (e Telegram).
 import { UserError, cut, norm } from './util.js';
 import { TBD, findWhen, parseWhen } from './time.js';
-import { logError, personFor, setCfg } from './db.js';
+import { logError, peopleFor, personFor, setCfg } from './db.js';
 import { exactFilm, filmName, getFilm, showPoster } from './films.js';
-import { both, createEvent, dcCard, isIdea, loadParty, moveParty, sendTgCard, startTime } from './parties.js';
+import { both, createEvent, dcCard, isIdea, loadParty, moveParty, refreshCards, sendTgWithWishers, startTime, wishers } from './parties.js';
 import { dc, hasDc } from './net.js';
 
 /** Solo cose da guardare insieme: i post di manga, "altro" o senza etichetta restano nel forum. */
@@ -36,7 +36,6 @@ export async function syncPosts(app, limit = 3) {
       fresh = fresh.filter(kindOf).slice(0, limit);
       for (const t of fresh) await addPost(app, t, kindOf(t));
     }
-    if (!fresh.length) await recheck(app);
     if (JSON.parse(app.cfg.dc_sync || '{}').error || fresh.length || !app.cfg.dc_sync) await note({ found: fresh.length });
     return fresh.length;
   } catch (e) {
@@ -81,44 +80,72 @@ async function addPost(app, t, kind) {
   const id = row?.id ?? (await app.one(`SELECT id FROM parties WHERE status='on' AND title=? AND starts=?`, title, starts)).id;
   await app.run(`UPDATE posts SET party_id=? WHERE id=?`, id, t.id);
   if (!row) return; // la stessa serata esisteva già
-  await app.run(`INSERT INTO rsvps VALUES(?,?,'yes')`, id, host.id);
+  await app.run(`INSERT INTO rsvps(party_id,person_id,answer) VALUES(?,?,'yes')`, id, host.id);
 
   const p = await loadParty(app, id);
   const event = date && time ? await createEvent(app, p) : null;
   let sent = {};
   if (!silent) {
+    const wish = await wishers(app, p);
     sent = await both(app, 'proposta dal forum', {
-      onDc: () => dc(app, 'POST', `/channels/${t.id}/messages`, { ...dcCard(app, p), content: date ? 'Aggiunta al calendario del sito.' : "Aggiunta alle proposte del sito. Quando decidi il giorno usa /sposta, oppure scrivilo nel primo messaggio." }),
-      onTg: () => sendTgCard(app, p),
+      onDc: () => dc(app, 'POST', `/channels/${t.id}/messages`, { ...dcCard(app, p), allowed_mentions: { parse: [], users: wish.users },
+        content: (date ? 'Aggiunta al calendario del sito.' : "Aggiunta alle proposte del sito. Quando decidi il giorno usa /sposta, scrivilo nel primo messaggio, oppure fallo votare dal sito.") + wish.dc }),
+      onTg: () => sendTgWithWishers(app, p, wish),
     });
   }
   await app.run(`UPDATE parties SET dc_msg=?, tg_msg=?, tg_photo=?, dc_event=? WHERE id=?`, sent.dc?.id ?? null, sent.tg?.id ?? null, sent.tg?.withPhoto ?? 0, event?.id ?? null, id);
 }
 
+/** Reazioni che valgono "Mi interessa": cuori, spunte, pollici in su e simili. */
+const GOOD = new Set([...'❤🧡💛💚🩵💙💜🖤🤍🤎🩷♥💖💗💓💞💕😍🥰🤩✅☑✔👍🙌👏🙋✋🔥💯⭐🌟🍿🎬']);
+const isGood = (e) => !e.id && GOOD.has([...String(e.name || '')][0]);
+
+/** Chi mette o toglie una reazione cambia il proprio interesse; le risposte date con i pulsanti hanno la precedenza. */
+async function readReactions(app, p, chan, msgId, msg) {
+  const users = new Map();
+  for (const x of (msg.reactions || []).filter((y) => isGood(y.emoji)).sort((a, b) => b.count - a.count).slice(0, 3)) {
+    const list = await dc(app, 'GET', `/channels/${chan}/messages/${msgId}/reactions/${encodeURIComponent(x.emoji.name)}?limit=100`);
+    for (const u of list) if (!u.bot) users.set(u.id, { pid: u.id, name: cut(u.global_name || u.username, 60) });
+  }
+  const ids = JSON.stringify(await peopleFor(app, [...users.values()]));
+  const [a, b] = await app.env.DB.batch([
+    app.q(`DELETE FROM rsvps WHERE party_id=? AND src='react' AND person_id NOT IN (SELECT value FROM json_each(?))`, p.id, ids),
+    app.q(`INSERT OR IGNORE INTO rsvps(party_id,person_id,answer,src) SELECT ?, value, 'yes', 'react' FROM json_each(?)`, p.id, ids),
+  ]);
+  if (a.meta.changes || b.meta.changes) await refreshCards(app, await loadParty(app, p.id));
+}
+
 /**
- * Rilegge due post alla volta: se l'autore ha aggiunto o cambiato giorno e ora nel testo, la serata si aggiorna.
- * Conta solo ciò che cambia nel post, così gli spostamenti fatti dal sito non vengono annullati.
+ * Rilegge su Discord due serate alla volta: le reazioni e, nei post scritti a mano, giorno e ora corretti dall'autore.
+ * Del testo conta solo ciò che cambia, così gli spostamenti fatti dal sito non vengono annullati.
  */
-async function recheck(app) {
-  const list = await app.all(`SELECT o.id, o.party_id, o.said FROM posts o JOIN parties p ON p.id=o.party_id
-    WHERE (p.status='idea' OR (p.status='on' AND p.starts > ?)) AND o.checked < ? ORDER BY o.checked LIMIT 2`, app.now, app.now - 1500);
+export async function recheck(app) {
+  if (!hasDc(app)) return;
+  const list = await app.all(`SELECT p.id, p.dc_chan, p.dc_msg, o.id post, o.said FROM parties p LEFT JOIN posts o ON o.party_id=p.id
+    WHERE (p.status='idea' OR (p.status='on' AND p.starts > ?)) AND (o.id IS NOT NULL OR (p.dc_chan IS NOT NULL AND p.dc_msg IS NOT NULL)) AND p.checked < ? ORDER BY p.checked LIMIT 2`, app.now, app.now - 540);
   for (const r of list) {
-    await app.run(`UPDATE posts SET checked=? WHERE id=?`, app.now, r.id);
+    await app.run(`UPDATE parties SET checked=? WHERE id=?`, app.now, r.id);
+    const chan = r.post || r.dc_chan, id = r.post || r.dc_msg;
     let msg;
-    try { msg = await starter(app, r.id); } catch (e) {
+    try { msg = await dc(app, 'GET', `/channels/${chan}/messages/${id}`); } catch (e) {
       // Post cancellato: una proposta senza data sparisce, una serata già fissata resta.
-      if (/unknown (message|channel)/i.test(e.message)) await app.run(`UPDATE parties SET status='off' WHERE id=? AND status='idea'`, r.party_id);
-      else await logError(app, 'proposta dal forum', e);
+      if (!/unknown (message|channel)/i.test(e.message)) await logError(app, 'lettura da Discord', e);
+      else if (r.post) await app.run(`UPDATE parties SET status='off', poll_end=NULL WHERE id=? AND status='idea'`, r.id);
       continue;
     }
-    const at = msg.edited_timestamp ? Date.parse(msg.edited_timestamp) / 1000 : createdAt(r.id);
-    const w = readWhen(app, '', plain(msg.content), at), old = (r.said || '').split(' ');
-    if ((!w.date && !w.time) || !msg.edited_timestamp || said(w) === r.said) continue;
-    await app.run(`UPDATE posts SET said=? WHERE id=?`, said(w), r.id);
-    const p = await loadParty(app, r.party_id), idea = isIdea(p);
-    if (idea && !w.date) continue;
-    const change = { date: idea || !old.includes(w.date) ? w.date : null, time: w.time && !old.includes(w.time) ? w.time : idea ? w.time || TBD : null };
-    if (!change.date && !change.time) continue;
-    try { await moveParty(app, p.id, change, { id: p.host, admin: 1 }); } catch (e) { if (!(e instanceof UserError)) throw e; }
+    if (r.post) await readEdit(app, r, msg);
+    await readReactions(app, r, chan, id, msg);
   }
+}
+
+async function readEdit(app, r, msg) {
+  if (!msg.edited_timestamp) return;
+  const w = readWhen(app, '', plain(msg.content), Date.parse(msg.edited_timestamp) / 1000), old = (r.said || '').split(' ');
+  if ((!w.date && !w.time) || said(w) === r.said) return;
+  await app.run(`UPDATE posts SET said=? WHERE id=?`, said(w), r.post);
+  const idea = isIdea(await loadParty(app, r.id));
+  if (idea && !w.date) return;
+  const change = { date: idea || !old.includes(w.date) ? w.date : null, time: w.time && !old.includes(w.time) ? w.time : idea ? w.time || TBD : null };
+  if (!change.date && !change.time) return;
+  try { await moveParty(app, r.id, change, { id: 0, admin: 1 }); } catch (e) { if (!(e instanceof UserError)) throw e; }
 }

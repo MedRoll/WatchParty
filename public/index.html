@@ -19,6 +19,7 @@
     <a href="#calendario" data-nav="calendario">Programma</a>
     <a href="#mese" data-nav="mese" class="solotel">Mese</a>
     <a href="#film" data-nav="film">Film</a>
+    <a href="#visti" data-nav="visti">Visti</a>
   </nav>
   <button class="tema" id="tema"></button>
   <button class="btn main" id="new">Nuova serata</button>
@@ -41,6 +42,7 @@
     <div class="dow" aria-hidden="true"><span>lun</span><span>mar</span><span>mer</span><span>gio</span><span>ven</span><span>sab</span><span>dom</span></div>
     <div class="grid" id="grid"></div>
     <p class="legend" id="legend"></p>
+    <p class="legend indic">Tutti gli orari sono indicativi e possono subire variazioni.</p>
     <button class="btn hi" id="sub">Aggiungi al tuo calendario</button>
     <div class="top3" id="top3" hidden><h2>I più richiesti dal gruppo</h2><ul></ul></div>
   </aside>
@@ -57,6 +59,13 @@
   <p class="hint" id="fhint"></p>
   <div class="shelf" id="shelf"></div>
   <button class="btn more" id="more" hidden>Mostra altri film</button>
+</main>
+
+<main id="visti" class="seen" hidden>
+  <div class="yearbar"><h1 id="ytitle"></h1><label><span class="vh">Anno</span><select id="year"></select></label></div>
+  <p class="hint" id="yhint"></p>
+  <div class="stats" id="stats"></div>
+  <section id="seen" aria-label="Serate concluse"></section>
 </main>
 
 <footer>
@@ -76,8 +85,21 @@
     <label>Tipo<select id="fkind"><option value="film">Film da decidere</option><option value="serie tv">Serie TV</option><option value="anime">Anime</option><option value="altro">Altro</option></select></label>
     <button type="button" class="link" id="unfree">Scegli un film</button>
   </div>
-  <div class="two"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>
-  <label class="check"><input type="checkbox" id="ftbd">L'ora è ancora da decidere</label>
+  <div class="mode" role="radiogroup" aria-label="Quando">
+    <label><input type="radio" name="mode" value="fixed" checked><span>So già il giorno</span></label><label><input type="radio" name="mode" value="poll"><span>Facciamo votare</span></label>
+  </div>
+  <div id="fixed">
+    <div class="two"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>
+    <label class="check"><input type="checkbox" id="ftbd">L'ora è ancora da decidere</label>
+    <div id="fser" hidden>
+      <label class="check"><input type="checkbox" id="frep">Si ripete, a puntate</label>
+      <div id="frepbox" hidden>
+        <label>Ogni quanto<select id="fdays"><option value="7">Ogni settimana</option><option value="14">Ogni due settimane</option><option value="1">Ogni giorno</option></select></label>
+        <div class="three"><label>Da episodio<input type="number" id="fep" min="1" max="9999" inputmode="numeric" placeholder="1"></label><label>Per volta<input type="number" id="fepn" min="1" max="24" inputmode="numeric" placeholder="1"></label><label>Ultimo<input type="number" id="feplast" min="1" max="9999" inputmode="numeric" placeholder="–"></label></div>
+      </div>
+    </div>
+  </div>
+  <div id="fpoll" hidden></div>
   <label>Note (facoltative)<input id="fnote" maxlength="300" placeholder="Piattaforma, lingua, chi condivide lo schermo"></label>
   <p class="err" role="alert"></p>
   <div class="acts"><button type="button" class="btn" data-close>Chiudi</button><button class="btn main" id="fgo">Crea e avvisa tutti</button></div>
@@ -91,11 +113,18 @@
   <div class="acts"><button type="button" class="btn" data-close>Chiudi</button><button class="btn main">Salva e avvisa tutti</button></div>
 </form></dialog>
 
+<dialog id="dpoll" aria-labelledby="dpollt"><form method="dialog" id="fvote">
+  <h2 id="dpollt">Fai votare la data</h2>
+  <div id="ppoll"></div>
+  <p class="err" role="alert"></p>
+  <div class="acts"><button type="button" class="btn" data-close>Chiudi</button><button class="btn main">Apri la votazione</button></div>
+</form></dialog>
+
 <dialog id="dcancel" aria-labelledby="dcancelt"><form method="dialog" id="fcancel">
   <h2 id="dcancelt">Annullare la serata?</h2>
   <p id="cwhat"></p>
   <p class="err" role="alert"></p>
-  <div class="acts"><button type="button" class="btn" data-close>Tienila</button><button class="btn main">Annulla la serata</button></div>
+  <div class="acts"><button type="button" class="btn" data-close>Tienila</button><button type="button" class="btn" id="cstop" hidden>Ferma tutta la serie</button><button class="btn main">Annulla la serata</button></div>
 </form></dialog>
 
 <dialog id="dsub" aria-labelledby="dsubt">

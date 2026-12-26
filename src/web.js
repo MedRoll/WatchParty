@@ -2,7 +2,9 @@ import { UserError, json, cut } from './util.js';
 import { TBD, addDays, local } from './time.js';
 import { personByToken, logError } from './db.js';
 import { catalog, fillDetails, filmFacts, importStep, popularFilms, queueImport, searchFilms, setWish } from './films.js';
-import { answer, between, cancelParty, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards } from './parties.js';
+import { openPoll, closePoll, vote } from './polls.js';
+import { archive, rate } from './archive.js';
+import { answer, between, cancelParty, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards, rhythm } from './parties.js';
 
 const filmOut = (f) => f && { id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0 };
 
@@ -14,16 +16,25 @@ export async function handleApi(app, req, url) {
     const need = () => { if (!me) throw new UserError('Per farlo apri il sito dal tuo link personale: scrivi /calendario al bot.'); return me; };
 
     if (path === 'state') return json(await state(app, me));
+    if (path === 'archive') return json(await archive(app, me, +url.searchParams.get('year')));
     if (path === 'films') return json(await films(app, me, url.searchParams));
     if (req.method !== 'POST') return json({ error: 'Pagina non trovata.' }, 404);
     if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, n: r.n, mine: r.on, ready: 1 }) }); }
     if (path === 'rsvp') { const p = await answer(app, +body.party, need(), body.answer); app.wait(refreshCards(app, p)); return json(await state(app, me)); }
     if (path === 'party') {
-      const r = await createParty(app, { filmId: +body.film || null, title: body.title, kind: body.kind, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, person: need() });
+      const r = await createParty(app, { filmId: +body.film || null, title: body.title, kind: body.kind, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, person: need(), rep: body.rep });
       return json({ ...(await state(app, me)), created: r.party.id, sent: r.sent !== false, existed: !!r.existed, near: r.near?.title });
     }
     if (path === 'move') { await moveParty(app, +body.party, { date: body.date, time: body.tbd ? TBD : body.time }, need()); return json(await state(app, me)); }
-    if (path === 'cancel') { await cancelParty(app, +body.party, need()); return json(await state(app, me)); }
+    if (path === 'cancel') { const p = await cancelParty(app, +body.party, need(), { stop: !!body.stop }); return json({ ...(await state(app, me)), next: p.next?.id }); }
+    if (path === 'poll') {
+      const r = await openPoll(app, { partyId: +body.party || null, filmId: +body.film || null, title: body.title, kind: body.kind, note: body.note, hours: body.hours, person: need(),
+        options: (Array.isArray(body.options) ? body.options : []).map((o) => ({ date: o.date, time: o.time || TBD })) });
+      return json({ ...(await state(app, me)), created: r.party.id, sent: r.sent !== false, existed: !!r.existed });
+    }
+    if (path === 'vote') { const v = await vote(app, +body.option, need()); app.wait(refreshCards(app, v.party)); return json(await state(app, me)); }
+    if (path === 'poll/close') { const p = await closePoll(app, +body.party, need()); return json({ ...(await state(app, me)), decided: p.status === 'on' }); }
+    if (path === 'rate') { await rate(app, +body.party, need(), +body.stars); return json(await archive(app, me, +body.year)); }
     if (path === 'import') return json({ queued: await queueImport(app, need(), body.items) });
     if (path === 'import/step') {
       const s = await importStep(app, need().id);
@@ -43,11 +54,19 @@ async function state(app, me) {
   const [list, props] = await Promise.all([between(app, app.now - 62 * 86400, app.now + 366 * 86400), ideas(app)]);
   const rs = await app.all(`SELECT r.party_id, r.person_id, r.answer, p.name FROM rsvps r JOIN people p ON p.id=r.person_id JOIN parties x ON x.id=r.party_id WHERE x.starts > ? OR x.status='idea' ORDER BY p.name`, app.now - 62 * 86400);
   const by = Map.groupBy(rs, (r) => r.party_id);
+  const os = await app.all(`SELECT o.id, o.party_id, o.starts, o.tbd, v.person_id, pe.name FROM options o JOIN parties p ON p.id=o.party_id AND p.status='idea' AND p.poll_end IS NOT NULL
+    LEFT JOIN votes v ON v.option_id=o.id LEFT JOIN people pe ON pe.id=v.person_id ORDER BY o.starts, pe.name`);
+  const polls = Map.groupBy(os, (o) => o.party_id);
+  const optionsOf = (id) => [...Map.groupBy(polls.get(id) || [], (o) => o.id).values()].map((v) => {
+    const l = local(v[0].starts, app.tz), who = v.filter((x) => x.person_id);
+    return { id: v[0].id, date: l.date, time: v[0].tbd ? null : l.time, n: who.length, mine: !!me && who.some((x) => x.person_id === me.id), names: me ? who.map((x) => x.name) : null };
+  });
   const view = (p) => {
     const a = by.get(p.id) || [], idea = isIdea(p), l = idea ? {} : local(p.starts, app.tz);
     return {
       id: p.id, title: p.title, starts: p.starts, ends: p.starts + duration(p), date: l.date || null, time: p.tbd ? null : l.time, tbd: !!p.tbd, idea, note: p.note, off: p.status === 'off',
       film: filmOut(p.film), poster: p.film?.poster || p.poster, kind: p.kind, host: me ? p.hostname : null, edit: !!me && p.status !== 'off' && (idea || p.starts > app.now) && (!!me.admin || p.host === me.id),
+      rhythm: rhythm(app, p) || null, poll: p.poll_end ? { ...(({ date, time }) => ({ date, time }))(local(p.poll_end, app.tz)), open: p.poll_end > app.now, options: optionsOf(p.id) } : null,
       mine: me ? a.find((r) => r.person_id === me.id)?.answer || null : null,
       count: { yes: a.filter((r) => r.answer === 'yes').length, maybe: a.filter((r) => r.answer === 'maybe').length },
       names: me ? { yes: a.filter((r) => r.answer === 'yes').map((r) => r.name), maybe: a.filter((r) => r.answer === 'maybe').map((r) => r.name) } : null,
@@ -95,7 +114,7 @@ export async function calendarFeed(app) {
     L.push('BEGIN:VEVENT', `UID:serata-${p.id}@${host}`, `DTSTAMP:${icsTime(p.changed)}`, `LAST-MODIFIED:${icsTime(p.changed)}`, `SEQUENCE:${p.seq}`,
       ...(p.tbd ? [`DTSTART;VALUE=DATE:${day.replace(/-/g, '')}`, `DTEND;VALUE=DATE:${addDays(day, 1).replace(/-/g, '')}`] : [`DTSTART:${icsTime(p.starts)}`, `DTEND:${icsTime(p.starts + duration(p))}`]),
       `SUMMARY:${icsText((p.status === 'on' ? '' : 'ANNULLATA: ') + p.title + (p.tbd ? ' (ora da decidere)' : ''))}`,
-      `DESCRIPTION:${icsText([f && `Durata: ${f.durata}\nRegia: ${f.regia}\nCon: ${f.attori}`, p.note, app.base && `${app.base}/?serata=${p.id}`].filter(Boolean).join('\n'))}`,
+      `DESCRIPTION:${icsText(['Gli orari sono indicativi e possono subire variazioni.', p.rep_days && `Si ripete ${rhythm(app, p)}`, f && `Durata: ${f.durata}\nRegia: ${f.regia}\nCon: ${f.attori}`, p.note, app.base && `${app.base}/?serata=${p.id}`].filter(Boolean).join('\n'))}`,
       `STATUS:${p.status === 'on' ? 'CONFIRMED' : 'CANCELLED'}`);
     if (p.status === 'on' && !p.tbd) L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT30M', `DESCRIPTION:${icsText(p.title)}`, 'END:VALARM');
     L.push('END:VEVENT');

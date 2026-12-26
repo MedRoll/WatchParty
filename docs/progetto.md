@@ -12,6 +12,13 @@
 - Annunci Discord in un canale di testo o in un forum (un post per serata, etichetta secondo il tipo).
 - Forum Discord nei due sensi: i post scritti a mano con etichetta film, serie tv o anime entrano nel sito; giorno e ora si leggono dal testo; senza data diventano "Proposte senza data". Esclusi manga, altro e senza etichetta (solo visione, non lettura).
 - Risposte: Mi interessa, Forse, No.
+- Alla creazione si avvisa per nome chi aveva il film in lista.
+- Votazione della data facoltativa, da 2 a 5 giorni; a parità vince il più vicino.
+- Serie a puntate: la serata successiva nasce da sola con l'episodio giusto; si salta una volta o si ferma tutto.
+- Le reazioni Discord positive valgono "Mi interessa"; i pulsanti hanno la precedenza.
+- Dopo la serata: voto da 1 a 5, pagina Visti e classifica dell'anno.
+- Gli orari sono sempre indicati come indicativi.
+- Non richiesti per ora: scelta della stanza, piattaforme di streaming, scelta casuale del film.
 - Grafica "Manifesto": tema Notte di base, Giallo a scelta con un pulsante.
 - Escluso: lettura automatica delle pagine watchlist (vietata dai termini di Letterboxd). L'archivio esportato ufficialmente è una scorciatoia facoltativa.
 
@@ -28,7 +35,10 @@
 | src/letterboxd.js | nickname, RSS, link |
 | src/parties.js | serate, risposte, annunci, promemoria |
 | src/discord.js, src/telegram.js | comandi e pulsanti |
-| src/posts.js | proposte dal forum Discord |
+| src/posts.js | proposte dal forum Discord, reazioni |
+| src/polls.js | votazione della data |
+| src/series.js | serate a puntate |
+| src/archive.js | voti, archivio, classifica |
 | src/web.js, src/setup.js | API del sito, calendario .ics, configurazione |
 | public/ | sito |
 
