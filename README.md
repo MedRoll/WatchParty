@@ -1,0 +1,79 @@
+# Watch Party
+
+Serate film del gruppo su Discord e Telegram, con calendario online, avvisi sul telefono e catalogo dei film che volete vedere.
+
+[![Installa su Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/MedRoll/WatchParty)
+
+Il pulsante funziona quando questi file sono nel repository pubblico `MedRoll/WatchParty`. Se usi un altro nome, cambialo anche nel link qui sopra.
+
+## Installazione (tutto dal browser)
+
+Tieni i tre token in un blocco note mentre fai i passaggi. **Non condividerli con nessuno e non caricarli su GitHub.**
+
+### 1. Token dei film (TMDB)
+1. Crea un account gratuito su [themoviedb.org](https://www.themoviedb.org/signup).
+2. Vai in **Impostazioni, API** e richiedi una chiave per uso personale.
+3. Copia il **token di accesso in lettura** (quello lungo).
+
+### 2. Bot Discord
+1. Apri il [Developer Portal](https://discord.com/developers/applications) e premi **New Application**. Il nome che scegli è quello del bot.
+2. Nella sezione **Bot** premi **Reset Token** e copia il token.
+
+### 3. Bot Telegram
+1. Scrivi a [@BotFather](https://t.me/BotFather) il comando `/newbot` e scegli nome e username.
+2. Copia il token che ti risponde.
+
+### 4. File su GitHub
+1. Crea un repository **pubblico** chiamato `WatchParty`.
+2. Estrai lo zip e trascina **tutto il contenuto** della cartella nella pagina del repository, compreso `.dev.vars.example`. Poi premi **Commit changes**.
+
+### 5. Cloudflare
+1. Premi **Deploy to Cloudflare** in cima a questa pagina e accedi, o crea un account gratuito.
+2. Collega GitHub. Cloudflare crea una sua copia del progetto: dai a questa copia un nome diverso, per esempio `watch-party-online`.
+3. Incolla i tre token e inventa una password lunga per `ADMIN_KEY`. Se non usi Discord o Telegram, al posto di quel token scrivi `no`.
+4. Conferma e aspetta la fine. Ottieni un indirizzo tipo `https://watch-party.tuonome.workers.dev`.
+
+### 6. Collegamento ai gruppi
+1. Apri l'indirizzo aggiungendo `/setup` in fondo ed entra con la password.
+2. **Telegram:** premi "Aggiungi il bot al gruppo" e scegli il gruppo.
+3. **Discord:** premi "Invita il bot nel server", poi "Ricontrolla". Scegli canale degli annunci, canale vocale e chi avvisare, poi salva.
+4. Premi "Manda la prova": il messaggio deve arrivare su entrambi.
+
+Se il gruppo Telegram è numeroso, rendi il bot amministratore: riconosce i membri anche in privato e sa chi può modificare le serate degli altri.
+
+## Comandi (uguali su Discord e Telegram)
+
+| Comando | Cosa fa |
+|---|---|
+| `/serata` | Crea una serata e avvisa tutti. Su Telegram: `/serata Alien domani 21:30` |
+| `/serate` | Le prossime serate |
+| `/film` | Il catalogo del gruppo |
+| `/aggiungi` | Aggiunge un film, da titolo o link (Letterboxd, IMDb, TMDB) |
+| `/scegli` | Apre la pagina con le locandine |
+| `/calendario` | Apre il calendario |
+| `/letterboxd` | Collega il profilo col solo nickname |
+| `/sposta`, `/annulla` | Per chi ha creato la serata e per gli amministratori |
+
+## Avvisi
+
+- Alla creazione, alle 10 del giorno stesso, circa 30 minuti prima, e a ogni spostamento o annullamento.
+- Trenta minuti prima viene menzionato chi ha risposto "Ci sono" o "Forse".
+- Chi preme "Mi interessa" sull'evento Discord riceve anche l'avviso di inizio.
+
+## Letterboxd
+
+- Una volta al giorno il bot legge il feed RSS pubblico dei profili collegati e toglie dalla lista i film segnati nel diario.
+- La watchlist non è nel feed e Letterboxd vieta di leggerne le pagine con un programma. Si sceglie quindi dal sito, o si importa una volta l'archivio esportato (pagina Film, "Importa da Letterboxd").
+- Chi usa sia Discord sia Telegram scrive lo stesso nickname su entrambi: i due account si uniscono.
+
+## Da sapere
+
+- Il calendario è visibile a chiunque abbia l'indirizzo, senza i nomi dei partecipanti. I nomi si vedono solo dal link personale.
+- Il link personale vale come una chiave: non va condiviso.
+- Il bot Discord risulta "offline" nell'elenco dei membri: è normale, risponde lo stesso.
+
+## Per chi sviluppa
+
+`npm install`, poi `npm test`: prova il sistema completo con Discord, Telegram, TMDB e Letterboxd simulati. Il progetto è descritto in `docs/progetto.md`.
+
+Dati e locandine: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.

@@ -1,0 +1,94 @@
+// Worker vero (workerd) con Discord, Telegram, TMDB e Letterboxd simulati.
+import { Miniflare, Response } from 'miniflare';
+import { webcrypto as c } from 'node:crypto';
+
+const FILMS = {
+  348: ['Alien', 'Alien', '1979-05-25', 117, ['Ridley Scott'], ['Sigourney Weaver', 'Tom Skerritt', 'John Hurt'], '/alien.jpg', 90],
+  679: ['Aliens - Scontro finale', 'Aliens', '1986-07-18', 137, ['James Cameron'], ['Sigourney Weaver', 'Michael Biehn'], '/aliens.jpg', 60],
+  496243: ['Parasite', '기생충', '2019-05-30', 133, ['Bong Joon-ho'], ['Song Kang-ho', 'Lee Sun-kyun'], '/parasite.jpg', 80],
+  603: ['Matrix', 'The Matrix', '1999-03-31', 136, ['Lana Wachowski', 'Lilly Wachowski'], ['Keanu Reeves', 'Laurence Fishburne'], null, 95],
+};
+const EN = { 679: 'Aliens', 603: 'The Matrix' };
+const film = (id, lang) => { const f = FILMS[id]; return { id: +id, title: (lang === 'en-US' && EN[id]) || f[0], original_title: f[1], release_date: f[2], poster_path: f[6], popularity: f[7] }; };
+
+export async function makeWorld({ vars = {} } = {}) {
+  const calls = [], down = new Set(), members = { 1: 'creator', 2: 'member', 3: 'member' };
+  let msg = 100, endpoint = null;
+  const keys = await c.subtle.generateKey({ name: 'Ed25519' }, true, ['sign', 'verify']);
+  const hex = (b) => Buffer.from(b).toString('hex'), pub = hex(await c.subtle.exportKey('raw', keys.publicKey));
+  const J = (d, status = 200) => new Response(JSON.stringify(d), { status, headers: { 'content-type': 'application/json' } });
+
+  async function outside(req) {
+    const u = new URL(req.url), body = req.method === 'GET' ? null : await req.json().catch(() => null);
+    const host = u.hostname, call = { host, method: req.method, path: u.pathname, body };
+    calls.push(call);
+    if (down.has(host)) return J({ message: 'giù' }, 503);
+    if (host === 'api.themoviedb.org') {
+      const lang = u.searchParams.get('language');
+      if (u.pathname.endsWith('/configuration')) return J({ images: {} });
+      if (u.pathname.endsWith('/search/movie')) {
+        const q = u.searchParams.get('query').toLowerCase(), y = u.searchParams.get('year');
+        return J({ results: Object.keys(FILMS).map((id) => film(id, lang)).filter((f) => (f.title + '|' + f.original_title).toLowerCase().includes(q) && (!y || f.release_date.startsWith(y))) });
+      }
+      if (u.pathname.endsWith('/discover/movie')) return J({ results: Object.keys(FILMS).map((id) => film(id, lang)) });
+      if (u.pathname.includes('/find/')) return J({ movie_results: [film(348)] });
+      const id = u.pathname.split('/').pop(), f = FILMS[id];
+      if (!f) return J({}, 404);
+      return J({ ...film(id, lang), runtime: f[3], credits: { crew: f[4].map((name) => ({ job: 'Director', name })), cast: f[5].map((name, order) => ({ name, order })).reverse() } });
+    }
+    if (host === 'letterboxd.com') {
+      if (u.pathname.startsWith('/nessuno')) return new Response('no', { status: 404 });
+      return new Response(`<rss><channel><item><letterboxd:watchedDate>2026-10-2${world.diary}</letterboxd:watchedDate><tmdb:movieId>${world.diary ? 348 : 9}</tmdb:movieId></item></channel></rss>`);
+    }
+    if (host === 'api.telegram.org') {
+      const m = u.pathname.split('/').pop();
+      if (m === 'getMe') return J({ ok: true, result: { username: 'provabot' } });
+      if (m === 'getChatMember') return members[body.user_id] ? J({ ok: true, result: { status: members[body.user_id] } }) : J({ ok: true, result: { status: 'left' } });
+      return J({ ok: true, result: { message_id: ++msg } });
+    }
+    if (host === 'discord.com') {
+      const p = u.pathname.replace('/api/v10', '');
+      if (p === '/applications/@me') { if (body) { endpoint = body.interactions_endpoint_url; } return J({ id: '900', name: 'Prova', verify_key: pub, interactions_endpoint_url: endpoint }); }
+      if (p === '/users/@me/guilds') return J([{ id: '70000', name: 'Amici' }]);
+      if (p.endsWith('/channels')) return J([{ id: '80000', name: 'annunci', type: 0, position: 1 }, { id: '81000', name: 'Cinema', type: 2, position: 2 }]);
+      if (p.endsWith('/roles')) return J([{ id: '70000', name: '@everyone' }, { id: '71000', name: 'Cinefili' }]);
+      return J({ id: String(++msg) });
+    }
+    return J({}, 500);
+  }
+
+  const mf = new Miniflare({
+    modules: true, scriptPath: 'dist/index.js', compatibilityDate: '2026-07-30', d1Databases: ['DB'],
+    bindings: { TIMEZONE: 'Europe/Rome', ADMIN_KEY: 'chiave-di-prova', TMDB_TOKEN: 'tok', DISCORD_TOKEN: 'd', TELEGRAM_TOKEN: 't', ...vars }, outboundService: outside,
+  });
+  const base = 'https://wp.test', db = await mf.getD1Database('DB');
+  const wait = () => new Promise((r) => setTimeout(r, 250));
+  const world = {
+    mf, db, calls, down, diary: 0, wait, base,
+    since(fn) { const n = calls.length; return fn().then(wait).then(() => calls.slice(n)); },
+    post: (path, body, headers = {}) => mf.dispatchFetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }),
+    async setup() {
+      await world.post('/api/setup', { key: 'chiave-di-prova' });
+      await world.post('/api/setup', { key: 'chiave-di-prova', action: 'discord', guild: '70000', channel: '80000', voice: '81000', ping: 'everyone' });
+      const code = (await db.prepare(`SELECT v FROM kv WHERE k='tg_code'`).first()).v;
+      await world.tgMsg(1, `/start@provabot ${code}`);
+    },
+    async secret() { return (await db.prepare(`SELECT v FROM kv WHERE k='tg_secret'`).first()).v; },
+    async tgSend(update) { const r = await world.post('/telegram', update, { 'x-telegram-bot-api-secret-token': await world.secret() }); await wait(); return r; },
+    tgMsg: (uid, text, priv) => world.tgSend({ message: { message_id: ++msg, text, chat: priv ? { id: uid, type: 'private' } : { id: -500, type: 'supergroup', title: 'Amici TG' }, from: { id: uid, first_name: 'Tele' + uid } } }),
+    tgPress: (uid, data, priv) => world.tgSend({ callback_query: { id: 'q', data, from: { id: uid, first_name: 'Tele' + uid }, message: { message_id: 7, chat: priv ? { id: uid, type: 'private' } : { id: -500, type: 'supergroup' } } } }),
+    async dc(uid, type, data, { guild = '70000', admin = false, badSign = false } = {}) {
+      const body = JSON.stringify({ type, data, guild_id: guild, application_id: '900', token: 'itok', member: { permissions: admin ? '32' : '0', nick: 'Disc' + uid, user: { id: String(uid), username: 'u' + uid } } });
+      const ts = '123', sig = hex(await c.subtle.sign({ name: 'Ed25519' }, keys.privateKey, Buffer.from(ts + body + (badSign ? 'x' : ''))));
+      const r = await mf.dispatchFetch(base + '/discord', { method: 'POST', headers: { 'x-signature-ed25519': sig, 'x-signature-timestamp': ts }, body });
+      await wait(); return r.status === 200 ? r.json() : r.status;
+    },
+    cmd: (uid, name, options = {}, o) => world.dc(uid, 2, { name, options: Object.entries(options).map(([name, value]) => ({ name, value })) }, o),
+    api: (path, token, body) => mf.dispatchFetch(base + '/api/' + path, { method: body ? 'POST' : 'GET', headers: token ? { authorization: 'Bearer ' + token } : {}, body: body && JSON.stringify(body) }).then(async (r) => ({ status: r.status, ...(await r.json()) })),
+    async tick(turn = 0) { const w = await mf.getWorker(); await w.scheduled({ cron: '*/5 * * * *', scheduledTime: new Date(turn * 300000) }); await wait(); },
+    token: async (platform, pid) => (await db.prepare(`SELECT token FROM people JOIN accounts ON person_id=id WHERE platform=? AND pid=?`).bind(platform, String(pid)).first())?.token,
+    reset: (id, sql) => db.prepare(`UPDATE parties SET ${sql} WHERE id=?`).bind(id).run(),
+  };
+  return world;
+}
+export const day = (n) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date(Date.now() + n * 864e5));

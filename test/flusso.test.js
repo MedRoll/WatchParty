@@ -1,0 +1,163 @@
+import test, { after, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeWorld, day } from './mondo.js';
+
+let w;
+const last = (calls, end) => calls.filter((c) => c.path.endsWith(end)).at(-1);
+const count = (sql) => w.db.prepare(sql).first().then((r) => r.n);
+before(async () => { w = await makeWorld(); await w.setup(); });
+after(() => w.mf.dispose());
+
+test('configurazione: password, webhook, comandi', async () => {
+  assert.equal((await w.post('/api/setup', { key: 'sbagliata' })).status, 401);
+  assert.ok(last(w.calls, 'setWebhook').body.url === 'https://wp.test/telegram');
+  assert.equal(last(w.calls, '/guilds/70000/commands').body.length, 9);
+  const kv = Object.fromEntries((await w.db.prepare('SELECT * FROM kv').all()).results.map((r) => [r.k, r.v]));
+  assert.equal(kv.tg_chat, '-500'); assert.equal(kv.tg_code, '');
+});
+
+test('estranei: firma falsa, altro server, altro gruppo, chat privata', async () => {
+  assert.equal(await w.dc(1, 1, {}, { badSign: true }), 401);
+  assert.match((await w.cmd(1, 'serate', {}, { guild: '666' })).data.content, /solo nel server/);
+  assert.equal((await w.post('/telegram', { message: {} })).status, 401);
+  const c = await w.since(() => w.tgMsg(99, '/serata Alien domani 21:30', true));
+  assert.match(last(c, 'sendMessage').body.text, /Non ti riconosco/);
+  assert.equal(await count('SELECT COUNT(*) n FROM parties'), 0);
+  assert.equal((await w.api('party', 'x'.repeat(40), { film: 348, date: day(1), time: '21:30' })).status, 400);
+});
+
+test('serata creata da Discord: annunciata ovunque, un doppio invio non la duplica', async () => {
+  const c = await w.since(() => w.cmd(10, 'serata', { film: 'id:348', giorno: day(3), ora: '21:30' }));
+  const m = last(c, '/channels/80000/messages').body;
+  assert.match(m.content, /@everyone Nuova serata/); assert.deepEqual(m.allowed_mentions.parse, ['everyone']);
+  for (const x of ['117 min', 'Ridley Scott', 'Sigourney Weaver, Tom Skerritt']) assert.ok(m.embeds[0].description.includes(x), x);
+  assert.match(last(c, 'sendPhoto').body.caption, /117 min[\s\S]*Ridley Scott[\s\S]*Sigourney Weaver, Tom Skerritt/);
+  assert.equal(last(c, '/scheduled-events').body.channel_id, '81000');
+  assert.match(last(c, '@original').body.content, /Ho avvisato il gruppo/);
+  const again = await w.since(() => Promise.all([w.cmd(10, 'serata', { film: 'id:348', giorno: day(3), ora: '21.30' }), w.cmd(10, 'serata', { film: 'id:348', giorno: day(3), ora: '21:30' })]));
+  assert.ok(!last(again, 'sendPhoto')); assert.equal(await count('SELECT COUNT(*) n FROM parties'), 1);
+});
+
+test('risposta da Telegram: si aggiorna anche la scheda Discord', async () => {
+  const c = await w.since(() => w.tgPress(2, 'r:1:yes'));
+  const f = c.find((x) => x.method === 'PATCH' && x.path.includes('/channels/80000/messages/')).body.embeds[0].fields[0];
+  assert.match(f.name, /\(2\)/); assert.match(f.value, /Disc10, Tele2/);
+  assert.match(last(c, 'editMessageCaption').body.caption, /Ci sono \(2\)/);
+  const r = await w.dc(11, 3, { custom_id: 'r:1:maybe' });
+  assert.equal(r.type, 7); assert.match(r.data.embeds[0].fields[1].name, /Forse \(1\)/);
+});
+
+test('Telegram: percorso guidato film, giorno, ora', async () => {
+  let c = await w.since(() => w.tgMsg(2, '/serata alien'));
+  let kb = last(c, 'sendMessage').body.reply_markup.inline_keyboard;
+  assert.deepEqual(kb.map((r) => r[0].text), ['Alien (1979)', 'Aliens - Scontro finale (1986)']);
+  c = await w.since(() => w.tgPress(3, kb[1][0].callback_data));
+  assert.match(last(c, 'answerCallbackQuery').body.text, /spetta a chi/);
+  c = await w.since(() => w.tgPress(2, kb[1][0].callback_data));
+  kb = last(c, 'editMessageText').body.reply_markup.inline_keyboard; assert.equal(kb[0][1].text, 'Domani');
+  c = await w.since(() => w.tgPress(2, kb[1][1].callback_data));
+  kb = last(c, 'editMessageText').body.reply_markup.inline_keyboard;
+  for (const b of kb.flat()) assert.ok(Buffer.byteLength(b.callback_data) <= 64);
+  c = await w.since(() => w.tgPress(2, kb[1][0].callback_data));
+  assert.match(last(c, 'editMessageText').body.text, /Fatto: Aliens/);
+  assert.ok(last(c, '/channels/80000/messages'));
+});
+
+test('spostare e annullare: solo chi organizza o un amministratore', async () => {
+  let c = await w.since(() => w.cmd(11, 'annulla', { serata: '1' }));
+  assert.match(last(c, '@original').body.content, /solo chi ha creato/);
+  c = await w.since(() => w.cmd(10, 'sposta', { serata: '1', giorno: day(4), ora: '22' }));
+  assert.match(last(c, '/channels/80000/messages').body.content, /<@10> <@11> Serata spostata/);
+  assert.match(last(c, 'sendMessage').body.text, /spostata[\s\S]*tg:\/\/user\?id=2/);
+  assert.ok(c.find((x) => x.path.includes('/scheduled-events/') && x.body.scheduled_start_time));
+  c = await w.since(() => w.cmd(12, 'annulla', { serata: '2' }, { admin: true }));
+  assert.match(last(c, 'sendMessage').body.text, /annullata/);
+  assert.equal(c.find((x) => x.path.includes('/scheduled-events/')).body.status, 4);
+});
+
+test('promemoria: una volta sola, e se una piattaforma è giù l\'altra avvisa', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  await w.reset(1, `starts=${now + 1700}, r_30=0`);
+  w.down.add('discord.com');
+  const c = await w.since(async () => { await Promise.all([w.tick(), w.tick()]); });
+  w.down.clear();
+  const tgm = c.filter((x) => x.path.endsWith('sendMessage'));
+  assert.equal(tgm.length, 1); assert.match(tgm[0].body.text, /Si comincia tra 28 minuti[\s\S]*Tele2/);
+  assert.equal((await w.since(() => w.tick())).filter((x) => /sendMessage|\/messages$/.test(x.path)).length, 0);
+  await w.reset(1, `r_30=0`); w.down.add('discord.com').add('api.telegram.org');
+  await w.tick(); w.down.clear();
+  const d = await w.since(() => w.tick());
+  assert.match(last(d, '/channels/80000/messages').body.content, /<@10> <@11> Si comincia/);
+});
+
+test('inizio e fine: l\'evento Discord parte e si chiude da solo', async () => {
+  const now = Math.floor(Date.now() / 1000);
+  await w.reset(1, `starts=${now - 60}`);
+  assert.equal(last(await w.since(() => w.tick()), '').body.status, 2);
+  await w.reset(1, `starts=${now - 5 * 3600}`);
+  assert.equal((await w.since(() => w.tick())).find((x) => x.path.includes('/scheduled-events/')).body.status, 3);
+});
+
+test('catalogo senza duplicati, con tutti i campi, da Discord e Telegram', async () => {
+  await w.cmd(10, 'aggiungi', { film: 'id:348' }); await w.tgMsg(2, 'https://letterboxd.com/film/alien/', true);
+  await w.tgMsg(2, '/aggiungi https://letterboxd.com/mario/film/parasite-2019/'); await w.tgMsg(2, 'https://www.imdb.com/title/tt0078748/', true);
+  const r = await w.cmd(11, 'film'), d = r.data.embeds[0].description;
+  assert.match(d, /\*\*Alien \(1979\)\*\*, 2 interessati\n117 min, regia di Ridley Scott, con Sigourney Weaver, Tom Skerritt/);
+  assert.match(d, /Parasite \(2019\)/); assert.equal(d.match(/Alien \(1979\)/g).length, 1);
+  const c = await w.since(() => w.tgMsg(3, '/film bong'));
+  assert.match(last(c, 'sendMessage').body.text, /1\. <b>Parasite/);
+  const s = await w.dc(10, 4, { name: 'serata', options: [{ name: 'film', value: 'ali', focused: true }] });
+  assert.deepEqual(s.data.choices.map((x) => x.value), ['id:348', 'id:679']);
+});
+
+test('Letterboxd: nickname, unione degli account, film visti tolti da soli', async () => {
+  let c = await w.since(() => w.cmd(10, 'letterboxd', { nickname: 'nessuno' }));
+  assert.match(last(c, '@original').body.content, /non esiste nessun profilo/);
+  await w.cmd(10, 'letterboxd', { nickname: 'Mario' });
+  c = await w.since(() => w.tgMsg(2, '/letterboxd mario', true));
+  assert.match(last(c, 'sendMessage').body.text, /condividono la tua lista/);
+  assert.equal(await w.token('dc', 10), await w.token('tg', 2));
+  assert.equal(await count('SELECT COUNT(*) n FROM wishes WHERE film_id=348'), 1);
+  c = await w.since(() => w.cmd(11, 'letterboxd', { nickname: 'mario' }));
+  assert.match(last(c, '@original').body.content, /già collegato/);
+  w.diary = 3; await w.db.prepare('UPDATE people SET lb_checked=0').run(); await w.tick(1);
+  assert.equal(await count('SELECT COUNT(*) n FROM wishes WHERE film_id=348'), 0);
+  await w.cmd(10, 'aggiungi', { film: 'id:348' }); await w.db.prepare('UPDATE people SET lb_checked=0').run(); await w.tick(1);
+  assert.equal(await count('SELECT COUNT(*) n FROM wishes WHERE film_id=348'), 1, 'chi vuole rivederlo può riaggiungerlo');
+});
+
+test('nel gruppo Telegram non compaiono mai i link personali', () => {
+  for (const c of w.calls.filter((x) => x.host === 'api.telegram.org' && x.body?.chat_id !== 2 && x.body?.chat_id !== 99)) assert.doesNotMatch(JSON.stringify(c.body), /#(film|io)=/);
+});
+
+test('sito: nomi solo a chi è del gruppo; creazione, note con HTML, calendario', async () => {
+  const t = await w.token('tg', 2);
+  const r = await w.api('party', t, { film: 603, date: day(5), time: '21:00', note: '<b>pizza</b>, birra; e "altro"' });
+  assert.equal(r.status, 200); assert.equal(r.parties.at(-1).film.director, 'Lana Wachowski e Lilly Wachowski');
+  const anon = await w.api('state'); assert.equal(anon.parties.at(-1).names, null); assert.equal(anon.parties.at(-1).host, null); assert.equal(anon.parties.at(-1).count.yes, 1);
+  assert.match(last(w.calls, 'sendMessage').body.text, /&lt;b&gt;pizza/);
+  assert.match((await w.api('party', t, { film: 603, date: '2020-01-01', time: '21:00' })).error, /passata/);
+  assert.match((await w.api('party', t, { title: '', date: day(5), time: '21:00' })).error, /Scegli un film/);
+  assert.equal((await w.api('party', t, { title: 'Serata horror', date: day(6), time: '21:00' })).status, 200);
+  const ics = await (await w.mf.dispatchFetch(w.base + '/calendario.ics')).text();
+  assert.match(ics, /SUMMARY:Matrix \(1999\)/); assert.match(ics.replace(/\r\n /g, ''), /<b>pizza<\/b>\\, birra\\; e/);
+  assert.ok(ics.split('\r\n').every((l) => Buffer.byteLength(l) <= 75)); assert.match(ics, /STATUS:CANCELLED/);
+});
+
+test('importazione: film trovati, omonimi, non trovati, ripetizione', async () => {
+  const t = await w.token('dc', 11);
+  const items = [{ title: 'The Matrix', year: 1999 }, { title: 'Parasite', year: 2019 }, { title: 'Film Inesistente', year: 1950 }];
+  await w.api('import', t, { items }); await w.api('import', t, { items });
+  let r; do { r = await w.api('import/step', t, {}); } while (r.pending || r.details);
+  assert.deepEqual(r.failed, ['Film Inesistente']);
+  const mine = await w.api('films?tab=miei', t);
+  assert.deepEqual(mine.films.map((f) => f.title).sort(), ['Matrix', 'Parasite']); assert.ok(mine.films.every((f) => f.runtime));
+  assert.equal((await w.api('films?tab=popolari')).status, 400);
+});
+
+test('TMDB non risponde: messaggio chiaro, nessuna serata a metà', async () => {
+  const n = await count('SELECT COUNT(*) n FROM parties'); w.down.add('api.themoviedb.org');
+  const c = await w.since(() => w.tgMsg(3, '/serata Matrix domani 21:30')); w.down.clear();
+  assert.match(last(c, 'sendMessage').body.text, /archivio dei film non risponde/);
+  assert.equal(await count('SELECT COUNT(*) n FROM parties'), n);
+});

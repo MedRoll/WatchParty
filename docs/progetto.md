@@ -1,0 +1,34 @@
+# Watch Party: progetto e piano
+
+**Scopo.** Un gruppo di amici su Discord e Telegram sa sempre quali serate film ci sono, riceve gli avvisi sul telefono e sceglie insieme cosa guardare.
+
+**Deciso con il committente**
+- Discord e Telegram insieme; ne basta uno per persona. Chiunque nel gruppo crea serate; modifica e annullamento a chi l'ha creata e agli amministratori.
+- Avvisi: alla creazione, la mattina stessa (ore 10), circa 30 minuti prima, a ogni spostamento o annullamento.
+- Calendario online consultabile e abbonabile (Google, iPhone).
+- Catalogo senza duplicati. Per film: titolo, anno, durata in minuti, regista, attore 1, attore 2, numero di interessati.
+- Nessuna password Letterboxd e nessun download obbligatorio: nickname una volta, scelta dei film con un tocco, rimozione automatica dei film segnati nel diario (feed RSS pubblico).
+- Escluso: lettura automatica delle pagine watchlist (vietata dai termini di Letterboxd). L'archivio esportato ufficialmente è una scorciatoia facoltativa.
+
+**Approcci valutati.** Cloudflare Workers gratuito (scelto: sempre acceso, installazione da browser); bot sul PC (gli avvisi non partono a PC spento); GitHub Actions (troppo impreciso per avvisi a 30 minuti).
+
+**Vincoli.** Piano gratuito: 50 richieste esterne e 50 query per esecuzione, 10 ms di CPU: si lavora a piccoli lotti. Nessuna dipendenza a runtime. Fuso Europe/Rome.
+
+**Moduli**
+| File | Compito |
+|---|---|
+| src/time.js | fusi orari, lettura di "domani 21:30" |
+| src/db.js | schema, persone, impostazioni |
+| src/films.js | TMDB, catalogo, desideri, importazione |
+| src/letterboxd.js | nickname, RSS, link |
+| src/parties.js | serate, risposte, annunci, promemoria |
+| src/discord.js, src/telegram.js | comandi e pulsanti |
+| src/web.js, src/setup.js | API del sito, calendario .ics, configurazione |
+| public/ | sito |
+
+**Casi da non sbagliare (coperti da test)**
+1. Ora legale: 21:30 resta 21:30 a marzo e a ottobre.
+2. Titoli che contengono date ("La febbre del sabato sera").
+3. Doppio tocco: una sola serata, un solo promemoria.
+4. Estranei che trovano il bot: nessun accesso.
+5. Un servizio non risponde: l'altro funziona lo stesso.

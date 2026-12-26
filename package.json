@@ -1,0 +1,33 @@
+{
+  "name": "watch-party",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy",
+    "dev": "wrangler dev",
+    "test": "wrangler deploy --dry-run --outdir dist && npm --prefix test install --no-audit --no-fund && node --test test/unit.test.js test/flusso.test.js"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "DB": {
+        "description": "Database di serate e film. Lascia il nome proposto."
+      },
+      "ADMIN_KEY": {
+        "description": "Una password inventata da te, di almeno 12 caratteri. Serve solo per aprire la pagina di configurazione."
+      },
+      "TMDB_TOKEN": {
+        "description": "Token di lettura API preso da themoviedb.org (Impostazioni, API)."
+      },
+      "DISCORD_TOKEN": {
+        "description": "Token del bot Discord (Developer Portal, Bot). Se non usi Discord scrivi: no"
+      },
+      "TELEGRAM_TOKEN": {
+        "description": "Token del bot Telegram dato da @BotFather. Se non usi Telegram scrivi: no"
+      }
+    }
+  }
+}

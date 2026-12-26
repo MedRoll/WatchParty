@@ -1,0 +1,103 @@
+import { UserError, json, cut } from './util.js';
+import { local } from './time.js';
+import { personByToken, logError } from './db.js';
+import { catalog, fillDetails, filmFacts, importStep, popularFilms, queueImport, searchFilms, setWish } from './films.js';
+import { answer, between, cancelParty, createParty, duration, loadParty, moveParty, refreshCards } from './parties.js';
+
+const filmOut = (f) => f && { id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0 };
+
+export async function handleApi(app, req, url) {
+  try {
+    const token = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
+    const me = await personByToken(app, token);
+    const path = url.pathname.slice(5), body = req.method === 'POST' ? await req.json().catch(() => ({})) : null;
+    const need = () => { if (!me) throw new UserError('Per farlo apri il sito dal tuo link personale: scrivi /calendario al bot.'); return me; };
+
+    if (path === 'state') return json(await state(app, me));
+    if (path === 'films') return json(await films(app, me, url.searchParams));
+    if (req.method !== 'POST') return json({ error: 'Pagina non trovata.' }, 404);
+    if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, n: r.n, mine: r.on, ready: 1 }) }); }
+    if (path === 'rsvp') { const p = await answer(app, +body.party, need(), body.answer); app.wait(refreshCards(app, p)); return json(await state(app, me)); }
+    if (path === 'party') {
+      const r = await createParty(app, { filmId: +body.film || null, title: body.title, date: body.date, time: body.time, note: body.note, person: need() });
+      return json({ ...(await state(app, me)), created: r.party.id, sent: r.sent !== false, existed: !!r.existed, near: r.near?.title });
+    }
+    if (path === 'move') { await moveParty(app, +body.party, body.date, body.time, need()); return json(await state(app, me)); }
+    if (path === 'cancel') { await cancelParty(app, +body.party, need()); return json(await state(app, me)); }
+    if (path === 'import') return json({ queued: await queueImport(app, need(), body.items) });
+    if (path === 'import/step') {
+      const s = await importStep(app, need().id);
+      const details = s.pending ? 1 : await fillDetails(app, 6);
+      return json({ pending: s.pending, failed: JSON.parse(s.failed), details });
+    }
+    return json({ error: 'Pagina non trovata.' }, 404);
+  } catch (e) {
+    if (e instanceof UserError) return json({ error: e.message }, 400);
+    await logError(app, 'sito', e);
+    return json({ error: 'Qualcosa è andato storto. Riprova tra poco.' }, 500);
+  }
+}
+
+/** Chi non ha il link personale vede il programma, ma non i nomi. */
+async function state(app, me) {
+  const list = await between(app, app.now - 62 * 86400, app.now + 366 * 86400);
+  const rs = await app.all(`SELECT r.party_id, r.person_id, r.answer, p.name FROM rsvps r JOIN people p ON p.id=r.person_id JOIN parties x ON x.id=r.party_id WHERE x.starts > ? ORDER BY p.name`, app.now - 62 * 86400);
+  const by = Map.groupBy(rs, (r) => r.party_id);
+  return {
+    now: app.now, tz: app.tz, today: local(app.now, app.tz).date,
+    me: me && { name: me.name, letterboxd: me.lb, diaryError: me.lb_error },
+    parties: list.filter((p) => p.status === 'on' || p.starts > app.now).map((p) => {
+      const a = by.get(p.id) || [], l = local(p.starts, app.tz);
+      return {
+        id: p.id, title: p.title, starts: p.starts, ends: p.starts + duration(p), date: l.date, time: l.time, note: p.note, off: p.status !== 'on',
+        film: filmOut(p.film), host: me ? p.hostname : null, edit: !!me && p.status === 'on' && p.starts > app.now && (!!me.admin || p.host === me.id),
+        mine: me ? a.find((r) => r.person_id === me.id)?.answer || null : null,
+        count: { yes: a.filter((r) => r.answer === 'yes').length, maybe: a.filter((r) => r.answer === 'maybe').length },
+        names: me ? { yes: a.filter((r) => r.answer === 'yes').map((r) => r.name), maybe: a.filter((r) => r.answer === 'maybe').map((r) => r.name) } : null,
+      };
+    }),
+  };
+}
+
+async function films(app, me, sp) {
+  const tab = sp.get('tab') || 'gruppo', q = cut((sp.get('q') || '').trim(), 80), page = Math.min(50, Math.max(0, +sp.get('page') || 0));
+  if (tab === 'gruppo' || tab === 'miei') {
+    if (tab === 'miei' && !me) return { films: [], total: 0, more: false };
+    const { rows, total } = await catalog(app, { q, page, size: 40, person: me?.id || 0, mine: tab === 'miei' });
+    return { films: rows.map(filmOut), total, more: (page + 1) * 40 < total };
+  }
+  if (!me) throw new UserError('Per cercare nuovi film apri il sito dal tuo link personale: scrivi /scegli al bot.');
+  const list = q ? await searchFilms(app, q) : await popularFilms(app, page + 1);
+  const js = JSON.stringify(list.map((f) => f.id));
+  const known = await app.all(`SELECT f.*, (SELECT COUNT(*) FROM wishes WHERE film_id=f.id) n, EXISTS(SELECT 1 FROM wishes WHERE film_id=f.id AND person_id=?) mine
+    FROM films f WHERE f.id IN (SELECT value FROM json_each(?))`, me.id, js);
+  const map = new Map(known.map((k) => [k.id, k]));
+  return { films: list.map((f) => filmOut(map.get(f.id) || { ...f, n: 0, ready: 0 })), more: !q && list.length === 20 };
+}
+
+// ---- Calendario abbonabile ----
+
+const icsText = (s) => String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/([,;])/g, '\\$1');
+const icsTime = (ts) => new Date(ts * 1000).toISOString().replace(/[-:]|\.\d{3}/g, '');
+function fold(line) {
+  const enc = new TextEncoder(); let out = '', len = 0;
+  for (const ch of line) { const n = enc.encode(ch).length; if (len + n > 73) { out += '\r\n '; len = 1; } out += ch; len += n; }
+  return out;
+}
+
+export async function calendarFeed(app) {
+  const list = await between(app, app.now - 62 * 86400, app.now + 366 * 86400);
+  const host = app.base ? new URL(app.base).host : 'watch-party';
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Watch Party//IT', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Watch Party', `X-WR-TIMEZONE:${app.tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
+  for (const p of list) {
+    const f = p.film && filmFacts(p.film);
+    L.push('BEGIN:VEVENT', `UID:serata-${p.id}@${host}`, `DTSTAMP:${icsTime(p.changed)}`, `LAST-MODIFIED:${icsTime(p.changed)}`, `SEQUENCE:${p.seq}`,
+      `DTSTART:${icsTime(p.starts)}`, `DTEND:${icsTime(p.starts + duration(p))}`, `SUMMARY:${icsText((p.status === 'on' ? '' : 'ANNULLATA: ') + p.title)}`,
+      `DESCRIPTION:${icsText([f && `Durata: ${f.durata}\nRegia: ${f.regia}\nCon: ${f.attori}`, p.note, app.base && `${app.base}/?serata=${p.id}`].filter(Boolean).join('\n'))}`,
+      `STATUS:${p.status === 'on' ? 'CONFIRMED' : 'CANCELLED'}`);
+    if (p.status === 'on') L.push('BEGIN:VALARM', 'ACTION:DISPLAY', 'TRIGGER:-PT30M', `DESCRIPTION:${icsText(p.title)}`, 'END:VALARM');
+    L.push('END:VEVENT');
+  }
+  L.push('END:VCALENDAR');
+  return new Response(L.map(fold).join('\r\n') + '\r\n', { headers: { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'max-age=300' } });
+}

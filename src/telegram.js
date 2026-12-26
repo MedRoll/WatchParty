@@ -1,0 +1,230 @@
+import { UserError, html, cut, plural, safeEqual } from './util.js';
+import { dayShort, local, whenText, parseWhen, validDate } from './time.js';
+import { personFor, logError, setCfg } from './db.js';
+import { catalog, filmFacts, filmName, getFilm, resolveFilm, setWish } from './films.js';
+import { cleanNick } from './letterboxd.js';
+import { answer, cancelParty, createParty, dayChoices, editable, loadParty, moveParty, refreshCards, TIMES, upcoming } from './parties.js';
+import { createdText, linkNickname } from './discord.js';
+import { tg } from './net.js';
+
+export const TG_COMMANDS = [
+  ['serata', 'Organizza una serata: /serata Alien domani 21:30'],
+  ['serate', 'Le prossime serate'],
+  ['film', 'I film che vogliamo vedere'],
+  ['aggiungi', 'Aggiungi un film: titolo o link'],
+  ['scegli', 'Scegli i film toccando le locandine'],
+  ['calendario', 'Apri il calendario'],
+  ['letterboxd', 'Collega il profilo: /letterboxd nickname'],
+  ['sposta', 'Cambia data a una tua serata'],
+  ['annulla', 'Annulla una tua serata'],
+].map(([command, description]) => ({ command, description }));
+
+const btn = (text, callback_data) => ({ text: cut(text, 60), callback_data });
+const rowsOf = (list, n) => list.reduce((a, x, i) => (i % n ? a[a.length - 1].push(x) : a.push([x]), a), []);
+const compact = (d, t) => `${d ? d.replace(/-/g, '') : '-'}:${t ? t.replace(':', '') : '-'}`;
+const expandDate = (d) => (/^\d{8}$/.test(d) ? `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6)}` : null);
+const expandTime = (t) => (/^\d{4}$/.test(t) ? `${t.slice(0, 2)}:${t.slice(2)}` : null);
+
+export function handleTelegram(app, req, update) {
+  if (!app.cfg.tg_secret || !safeEqual(req.headers.get('x-telegram-bot-api-secret-token') || '', app.cfg.tg_secret)) return new Response('no', { status: 401 });
+  app.wait(process(app, update));
+  return new Response('ok');
+}
+
+async function process(app, u) {
+  try {
+    if (u.callback_query) await onButton(app, u.callback_query);
+    else if (u.message) await onMessage(app, u.message);
+  } catch (e) { await logError(app, 'Telegram', e); }
+}
+
+const displayName = (f) => [f.first_name, f.last_name].filter(Boolean).join(' ') || f.username || 'Senza nome';
+
+/** Riconosce la persona e verifica che faccia parte del gruppo collegato. */
+async function identify(app, from, chatId, strict) {
+  const name = cut(displayName(from), 60), inGroup = String(chatId) === app.cfg.tg_chat;
+  const known = await app.one(`SELECT admin, member_until FROM accounts WHERE platform='tg' AND pid=?`, String(from.id));
+  let ok = inGroup || (known?.member_until > app.now), admin = known ? !!known.admin : undefined;
+  if (strict || !ok) {
+    try {
+      const m = await tg(app, 'getChatMember', { chat_id: app.cfg.tg_chat, user_id: from.id });
+      ok = ['creator', 'administrator', 'member'].includes(m.status) || (m.status === 'restricted' && m.is_member);
+      admin = ['creator', 'administrator'].includes(m.status);
+    } catch { /* il bot non è amministratore: vale quanto visto nel gruppo */ }
+  }
+  if (!ok) throw new UserError('Non ti riconosco ancora: scrivi una volta /calendario nel gruppo, poi torna qui.');
+  const person = await personFor(app, 'tg', from.id, name, admin);
+  if (!(known?.member_until > app.now + 86400)) await app.run(`UPDATE accounts SET member_until=? WHERE platform='tg' AND pid=?`, app.now + 7 * 86400, String(from.id));
+  return person;
+}
+
+async function onMessage(app, msg) {
+  const chat = String(msg.chat.id), priv = msg.chat.type === 'private';
+  if (msg.migrate_to_chat_id && chat === app.cfg.tg_chat) return setCfg(app, { tg_chat: String(msg.migrate_to_chat_id) });
+  const text = (msg.text || msg.caption || '').trim();
+  if (!text || msg.from?.is_bot && !msg.sender_chat) return;
+  const reply = (t, kb, extra) => tg(app, 'sendMessage', {
+    chat_id: msg.chat.id, text: t, parse_mode: 'HTML', link_preview_options: { is_disabled: true },
+    ...(priv ? {} : { reply_parameters: { message_id: msg.message_id, allow_sending_without_reply: true } }),
+    ...(msg.is_topic_message ? { message_thread_id: msg.message_thread_id } : {}),
+    ...(kb ? { reply_markup: { inline_keyboard: kb } } : {}), ...extra,
+  });
+
+  const m = text.match(/^\/([a-z]+)(?:@(\w+))?(?:\s+([\s\S]*))?$/i);
+  if (m?.[2] && m[2].toLowerCase() !== (app.cfg.tg_bot || '').toLowerCase()) return;
+  const cmd = m?.[1].toLowerCase(), arg = (m?.[3] || '').trim();
+
+  if (cmd === 'start' && !priv && app.cfg.tg_code && safeEqual(arg, app.cfg.tg_code)) {
+    await setCfg(app, { tg_chat: chat, tg_title: msg.chat.title || 'Gruppo', tg_topic: msg.is_topic_message ? String(msg.message_thread_id) : '', tg_code: '' });
+    return reply('Collegato! Le serate verranno annunciate qui.\nProva con /serata, /film o /calendario');
+  }
+  if (!app.cfg.tg_chat) return m && reply('Il bot non è ancora collegato a un gruppo: si fa dalla pagina di configurazione.');
+  if (!priv && chat !== app.cfg.tg_chat) return m && reply('Questo bot è collegato a un altro gruppo.');
+  if (!m && !priv) return;
+
+  try {
+    if (msg.sender_chat) throw new UserError('Stai scrivendo come amministratore anonimo: disattiva l\'anonimato per usare i comandi.');
+    const person = await identify(app, msg.from, chat, cmd === 'annulla' || cmd === 'sposta');
+    if (!m) return await addFlow(app, text, msg.from.id, person, reply);
+    await onCommand(app, { cmd, arg, person, reply, priv, uid: msg.from.id });
+  } catch (e) {
+    if (!(e instanceof UserError)) await logError(app, 'comando Telegram', e);
+    await reply(html(e instanceof UserError ? e.message : 'Qualcosa è andato storto. Riprova tra poco.'));
+  }
+}
+
+/** I link personali si danno solo in privato; nel gruppo un pulsante apre la chat col bot. */
+function personalLink(app, person, priv, where) {
+  const film = where === 'film';
+  return priv
+    ? [[{ text: film ? 'Scegli i film' : 'Apri il calendario', url: `${app.base}/#${where}=${person.token}` }]]
+    : [[{ text: film ? 'Scegli i film' : 'Apri il tuo calendario', url: `https://t.me/${app.cfg.tg_bot}?start=${where}` }]];
+}
+
+async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
+  switch (cmd) {
+    case 'start':
+      if (arg === 'film') return onCommand(app, { cmd: 'scegli', arg: '', person, reply, priv, uid });
+      if (arg === 'io') return onCommand(app, { cmd: 'calendario', arg: '', person, reply, priv, uid });
+      return reply(`Ciao ${html(person.name)}! Da qui organizzi le serate film del gruppo.\n\n1. Collega Letterboxd: /letterboxd nickname\n2. Scegli i film che vuoi vedere: /scegli\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
+    case 'serata': {
+      if (!arg) return reply('Scrivi il film, e se vuoi anche giorno e ora:\n<code>/serata Alien domani 21:30</code>', personalLink(app, person, priv, 'io'));
+      const w = parseWhen(arg, app.now, app.tz);
+      if (!w.rest) { w.rest = arg; w.date = w.time = null; }
+      const r = await resolveFilm(app, w.rest);
+      if (r.id) return partyStep(app, { film: r.id, date: w.date, time: w.time, uid, person, show: reply });
+      return reply('Quale film?', r.options.map((f) => [btn(filmName(f), `s:${f.id}:${compact(w.date, w.time)}:${uid}`)]));
+    }
+    case 'serate': {
+      const list = await upcoming(app, 10);
+      return reply(list.length ? '<b>Prossime serate</b>\n\n' + list.map((p) => `<b>${html(p.title)}</b>\n${whenText(p.starts, app.now, app.tz)}`).join('\n\n') : 'Nessuna serata in programma. Creane una con /serata', personalLink(app, person, priv, 'io'));
+    }
+    case 'film': { const v = await filmPage(app, 0, arg); return reply(v.text, v.kb); }
+    case 'aggiungi': return addFlow(app, arg, uid, person, reply);
+    case 'scegli': return reply(priv ? 'Tocca le locandine dei film che vuoi vedere. Il link è personale: non condividerlo.' : 'Ti apro la tua pagina in privato:', personalLink(app, person, priv, 'film'));
+    case 'calendario': return reply(priv ? 'Dal tuo calendario rispondi alle serate e ne crei di nuove. Il link è personale: non condividerlo.' : `Il calendario del gruppo: ${app.base}`, personalLink(app, person, priv, 'io'));
+    case 'letterboxd': {
+      const t = await linkNickname(app, person, cleanNick(arg), 'tg');
+      const me = await app.one(`SELECT p.* FROM accounts a JOIN people p ON p.id=a.person_id WHERE a.platform='tg' AND a.pid=?`, String(uid));
+      return reply(html(t) + '\n\nOra scegli i film che vuoi vedere:', personalLink(app, me, priv, 'film'));
+    }
+    case 'annulla': case 'sposta': {
+      const list = await editable(app, person);
+      if (!list.length) return reply('Non hai serate da modificare. Può farlo solo chi le ha create o un amministratore.');
+      return reply(cmd === 'annulla' ? 'Quale serata annullo?' : 'Quale serata sposto?', list.slice(0, 10).map((p) => [btn(`${p.title}, ${dayShort(local(p.starts, app.tz).date)}`, cmd === 'annulla' ? `x:${p.id}:${uid}` : `m:${p.id}:-:-:${uid}`)]));
+    }
+    default: if (priv) return reply('Non conosco questo comando. Prova /serata, /serate, /film, /scegli o /calendario');
+  }
+}
+
+async function addFlow(app, text, uid, person, reply) {
+  if (!text) throw new UserError('Scrivi il titolo o incolla un link: /aggiungi Alien');
+  const r = await resolveFilm(app, text);
+  if (!r.id) return reply('Quale vuoi aggiungere?', r.options.map((f) => [btn(filmName(f), `a:${f.id}:${uid}`)]));
+  return reply(wishText(await setWish(app, person, r.id, true)));
+}
+function wishText(r) {
+  const f = filmFacts(r.film);
+  return `${r.on ? 'Aggiunto' : 'Tolto'}: <b>${html(filmName(r.film))}</b>\n${f.durata}, regia di ${html(f.regia)}, con ${html(f.attori)}\nInteressati: ${r.n}`;
+}
+
+const dayKb = (app, make) => rowsOf(dayChoices(app, 12).map((d, i) => btn(i === 0 ? 'Oggi' : i === 1 ? 'Domani' : dayShort(d), make(d))), 3);
+const timeKb = (make) => rowsOf(TIMES.map((t) => btn(t, make(t))), 3);
+
+/** Chiede solo quello che manca (giorno, ora), poi crea la serata. */
+async function partyStep(app, { film, date, time, uid, person, show }) {
+  const f = await getFilm(app, film);
+  if (!date) return show(`<b>${html(filmName(f))}</b>\nChe giorno?`, dayKb(app, (d) => `s:${film}:${compact(d, time)}:${uid}`));
+  if (!time) return show(`<b>${html(filmName(f))}</b>\nA che ora? Per un orario diverso: <code>/serata ${html(f.title)} ${date.slice(8)}/${date.slice(5, 7)} 21:15</code>`, timeKb((t) => `s:${film}:${compact(date, t)}:${uid}`));
+  const r = await createParty(app, { filmId: film, date, time, person });
+  return show(html(createdText(app, r)));
+}
+
+const PAGE = 8;
+async function filmPage(app, page, q) {
+  while (new TextEncoder().encode(q).length > 40) q = q.slice(0, -1);
+  const { rows, total } = await catalog(app, { q, page, size: PAGE });
+  if (!rows.length) return { text: q ? `Nessun film del catalogo corrisponde a "${html(q)}".` : 'Il catalogo è ancora vuoto. Aggiungi film con /scegli o /aggiungi', kb: [] };
+  const pages = Math.ceil(total / PAGE), k0 = page * PAGE;
+  const list = rows.map((f, i) => {
+    const x = filmFacts(f);
+    return `${k0 + i + 1}. <b>${html(filmName(f))}</b>, ${plural(f.n, 'interessato', 'interessati')}\n${x.durata}, regia di ${html(x.regia)}, con ${html(x.attori)}`;
+  });
+  return {
+    text: `<b>${q ? `Film: ${html(q)}` : 'Film che vogliamo vedere'}</b>\n\n${list.join('\n\n')}\n\nTocca un numero se vuoi vederlo anche tu.${pages > 1 ? ` Pagina ${page + 1} di ${pages}.` : ''}`,
+    kb: [...rowsOf(rows.map((f, i) => btn(`＋ ${k0 + i + 1}`, `w:${f.id}:${page}:${q}`)), 4),
+      ...(pages > 1 ? [[...(page ? [btn('Indietro', `p:${page - 1}:${q}`)] : []), ...(page < pages - 1 ? [btn('Avanti', `p:${page + 1}:${q}`)] : [])]] : [])],
+  };
+}
+
+async function onButton(app, cb) {
+  const toast = (text, show_alert = false) => tg(app, 'answerCallbackQuery', { callback_query_id: cb.id, ...(text ? { text: cut(text, 190), show_alert } : {}) }).catch(() => {});
+  try {
+    const chat = cb.message?.chat;
+    if (!chat || !app.cfg.tg_chat || (chat.type !== 'private' && String(chat.id) !== app.cfg.tg_chat)) return toast('Questo pulsante non è più valido.');
+    const [kind, ...a] = (cb.data || '').split(':');
+    const person = await identify(app, cb.from, chat.id, kind === 'x' || kind === 'y' || kind === 'm');
+    const show = (text, kb) => tg(app, 'editMessageText', { chat_id: chat.id, message_id: cb.message.message_id, text, parse_mode: 'HTML', link_preview_options: { is_disabled: true }, reply_markup: { inline_keyboard: kb || [] } })
+      .catch((e) => { if (!/not modified/.test(e.message)) throw e; });
+    const own = (uid) => { if (String(uid) !== String(cb.from.id)) throw new UserError('Questa scelta spetta a chi ha scritto il comando.'); };
+
+    if (kind === 'r') {
+      const p = await answer(app, +a[0], person, a[1]);
+      await toast({ yes: 'Segnato: ci sei!', maybe: 'Segnato: forse.', no: 'Segnato: non ci sei.' }[a[1]]);
+      return await refreshCards(app, p);
+    }
+    if (kind === 'w') {
+      const r = await setWish(app, person, +a[0]);
+      await toast(r.on ? `${filmName(r.film)} è nella tua lista` : `${filmName(r.film)} tolto dalla tua lista`);
+      const v = await filmPage(app, +a[1], a.slice(2).join(':'));
+      return await show(v.text, v.kb);
+    }
+    if (kind === 'p') { const v = await filmPage(app, Math.max(0, +a[0]), a.slice(1).join(':')); await toast(); return await show(v.text, v.kb); }
+    if (kind === 'a') { own(a[1]); const r = await setWish(app, person, +a[0], true); await toast(); return await show(wishText(r)); }
+    if (kind === 's') {
+      own(a[3]); await toast();
+      return await partyStep(app, { film: +a[0], date: expandDate(a[1]), time: expandTime(a[2]), uid: cb.from.id, person, show });
+    }
+    if (kind === 'x' || kind === 'y') {
+      own(a[1]);
+      if (kind === 'x') {
+        const p = await loadParty(app, +a[0]); await toast();
+        return await show(`Annullo <b>${html(p.title)}</b>, ${whenText(p.starts, app.now, app.tz)}? Avviserò il gruppo.`, [[btn('Sì, annulla la serata', `y:${p.id}:${a[1]}`)]]);
+      }
+      await toast(); const p = await cancelParty(app, +a[0], person);
+      return await show(`Annullata: ${html(p.title)}.`);
+    }
+    if (kind === 'm') {
+      own(a[3]); await toast();
+      const id = +a[0], date = expandDate(a[1]), time = expandTime(a[2]), p = await loadParty(app, id);
+      if (!date || !validDate(date)) return await show(`<b>${html(p.title)}</b>\nIn che giorno la sposto?`, dayKb(app, (d) => `m:${id}:${compact(d)}:${a[3]}`));
+      if (!time) return await show(`<b>${html(p.title)}</b>\nA che ora?`, timeKb((t) => `m:${id}:${compact(date, t)}:${a[3]}`));
+      const n = await moveParty(app, id, date, time, person);
+      return await show(`Spostata: ${html(n.title)} ora è ${whenText(n.starts, app.now, app.tz)}.`);
+    }
+    return await toast('Questo pulsante non è più valido.');
+  } catch (e) {
+    if (!(e instanceof UserError)) await logError(app, 'pulsante Telegram', e);
+    await toast(e instanceof UserError ? e.message : 'Qualcosa è andato storto. Riprova tra poco.', true);
+  }
+}

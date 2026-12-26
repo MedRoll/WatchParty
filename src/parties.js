@@ -1,0 +1,289 @@
+import { UserError, html, md, cut, plural } from './util.js';
+import { local, toUnix, validDate, validTime, whenText, addDays } from './time.js';
+import { getFilm, filmName, filmFacts } from './films.js';
+import { tg, dc, hasTg, hasDc } from './net.js';
+import { logError } from './db.js';
+
+const POSTER = 'https://image.tmdb.org/t/p/w342';
+const COLOR = 0xff9eb5, COLOR_OFF = 0x6b7f7a;
+export const ANSWERS = { yes: 'Ci sono', maybe: 'Forse', no: 'No' };
+const FLAGS = new Set(['r_am', 'r_30', 'started', 'ended']);
+
+export const duration = (p) => ((p.film?.runtime || 130) + 20) * 60;
+
+// ---- Lettura ----
+
+function shape(r) {
+  if (!r) return null;
+  const film = r.fid ? { id: r.fid, title: r.ftitle, year: r.year, runtime: r.runtime, director: r.director, actor1: r.actor1, actor2: r.actor2, poster: r.poster } : null;
+  return { ...r, film };
+}
+const SELECT = `SELECT p.*, f.id fid, f.title ftitle, f.year, f.runtime, f.director, f.actor1, f.actor2, f.poster, h.name hostname
+  FROM parties p LEFT JOIN films f ON f.id=p.film_id LEFT JOIN people h ON h.id=p.host`;
+
+export async function loadParty(app, id) {
+  const p = shape(await app.one(`${SELECT} WHERE p.id=?`, id));
+  if (!p) throw new UserError('Questa serata non esiste più.');
+  p.people = await app.all(`SELECT r.answer, pe.id, pe.name,
+    (SELECT pid FROM accounts WHERE platform='dc' AND person_id=pe.id LIMIT 1) dc,
+    (SELECT pid FROM accounts WHERE platform='tg' AND person_id=pe.id LIMIT 1) tg
+    FROM rsvps r JOIN people pe ON pe.id=r.person_id WHERE r.party_id=? ORDER BY pe.name`, id);
+  return p;
+}
+export async function upcoming(app, limit = 25) {
+  return (await app.all(`${SELECT} WHERE p.status='on' AND p.starts > ? ORDER BY p.starts LIMIT ?`, app.now - 3 * 3600, limit)).map(shape);
+}
+export async function between(app, from, to) {
+  return (await app.all(`${SELECT} WHERE p.starts BETWEEN ? AND ? ORDER BY p.starts LIMIT 400`, from, to)).map(shape);
+}
+export async function editable(app, person) {
+  return (await upcoming(app)).filter((p) => p.starts > app.now && (person.admin || p.host === person.id));
+}
+
+// ---- Schede e messaggi ----
+
+const names = (p, a) => p.people.filter((x) => x.answer === a).map((x) => x.name);
+function answerLines(p, esc) {
+  return Object.entries(ANSWERS).map(([k, label]) => {
+    const n = names(p, k);
+    return n.length || k === 'yes' ? { label: `${{ yes: '✅', maybe: '🤔', no: '❌' }[k]} ${label} (${n.length})`, who: n.length ? esc(cut(n.join(', '), 260)) : 'ancora nessuno' } : null;
+  }).filter(Boolean);
+}
+
+export function dcCard(app, p) {
+  const off = p.status !== 'on', f = p.film && filmFacts(p.film);
+  const lines = [`🗓 <t:${p.starts}:F>${off ? '' : ` (<t:${p.starts}:R>)`}`];
+  if (f) lines.push(`⏱ ${f.durata}`, `🎬 Regia: ${md(f.regia)}`, `🎭 ${md(f.attori)}`);
+  if (p.note) lines.push(`📝 ${md(p.note)}`);
+  return {
+    embeds: [{
+      title: cut((off ? 'ANNULLATA: ' : '') + p.title, 250), description: lines.join('\n'), color: off ? COLOR_OFF : COLOR,
+      ...(app.base ? { url: `${app.base}/?serata=${p.id}` } : {}),
+      ...(p.film?.poster ? { thumbnail: { url: POSTER + p.film.poster } } : {}),
+      fields: off ? [] : answerLines(p, md).map((l) => ({ name: l.label, value: l.who, inline: true })),
+      footer: { text: `Organizza ${p.hostname || 'il gruppo'}` },
+    }],
+    components: off ? [] : [{ type: 1, components: [
+      { type: 2, style: 3, label: 'Ci sono', custom_id: `r:${p.id}:yes` },
+      { type: 2, style: 2, label: 'Forse', custom_id: `r:${p.id}:maybe` },
+      { type: 2, style: 2, label: 'No', custom_id: `r:${p.id}:no` },
+      ...(app.base ? [{ type: 2, style: 5, label: 'Calendario', url: app.base }] : []),
+    ] }],
+    allowed_mentions: { parse: [] },
+  };
+}
+
+export function tgCard(app, p) {
+  const off = p.status !== 'on', f = p.film && filmFacts(p.film);
+  const lines = [`<b>${off ? 'ANNULLATA: ' : '🎬 '}${html(cut(p.title, 180))}</b>`, `🗓 ${whenText(p.starts, app.now, app.tz)}`];
+  if (f) lines.push(`⏱ ${f.durata}`, `🎥 Regia: ${html(f.regia)}`, `🎭 ${html(f.attori)}`);
+  if (p.note) lines.push(`📝 ${html(p.note)}`);
+  lines.push(`Organizza ${html(p.hostname || 'il gruppo')}`);
+  if (!off) lines.push('', ...answerLines(p, html).map((l) => `${l.label}: ${l.who}`));
+  return {
+    text: lines.join('\n'),
+    keyboard: { inline_keyboard: off ? [] : [
+      [{ text: '✅ Ci sono', callback_data: `r:${p.id}:yes` }, { text: '🤔 Forse', callback_data: `r:${p.id}:maybe` }, { text: '❌ No', callback_data: `r:${p.id}:no` }],
+      ...(app.base ? [[{ text: '🗓 Calendario', url: app.base }]] : []),
+    ] },
+  };
+}
+
+function dcPing(app) {
+  const v = app.cfg.dc_ping;
+  if (v === 'everyone') return { text: '@everyone ', allow: { parse: ['everyone'] } };
+  if (/^\d+$/.test(v || '')) return { text: `<@&${v}> `, allow: { parse: [], roles: [v] } };
+  return { text: '', allow: { parse: [] } };
+}
+/** Menziona chi viene (o forse); se nessuno ha risposto avvisa tutti. */
+function mentions(app, p, platform) {
+  const who = p.people.filter((x) => x.answer !== 'no' && x[platform]).slice(0, 40);
+  if (platform === 'tg') return { text: who.map((x) => `<a href="tg://user?id=${x.tg}">${html(x.name)}</a>`).join(', ') };
+  if (!who.length) return dcPing(app);
+  return { text: who.map((x) => `<@${x.dc}>`).join(' ') + ' ', allow: { parse: [], users: who.map((x) => x.dc) } };
+}
+
+async function sendTg(app, method, body) {
+  const base = () => ({ chat_id: app.cfg.tg_chat, ...(app.cfg.tg_topic ? { message_thread_id: +app.cfg.tg_topic } : {}), ...body });
+  return tg(app, method, base());
+}
+
+/** Esegue su entrambe le piattaforme: se una non risponde, l'altra va avanti. */
+async function both(app, where, { onDc, onTg }) {
+  const [d, t] = await Promise.allSettled([hasDc(app) ? onDc() : null, hasTg(app) ? onTg() : null]);
+  for (const x of [d, t]) if (x.status === 'rejected') await logError(app, where, x.reason);
+  const used = [hasDc(app) && d, hasTg(app) && t].filter(Boolean);
+  return { dc: d.value, tg: t.value, sent: !used.length || used.some((x) => x.status === 'fulfilled') };
+}
+
+export async function announce(app, p) {
+  const c = dcCard(app, p), t = tgCard(app, p), ping = dcPing(app);
+  const res = await both(app, 'annuncio', {
+    onDc: () => dc(app, 'POST', `/channels/${app.cfg.dc_channel}/messages`, { ...c, content: `${ping.text}Nuova serata: **${md(p.title)}**`, allowed_mentions: ping.allow }),
+    onTg: async () => {
+      if (p.film?.poster) {
+        try {
+          return { photo: 1, ...(await sendTg(app, 'sendPhoto', { photo: POSTER + p.film.poster, caption: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })) };
+        } catch (e) { if (e.code !== 400 || e.migrate) throw e; }
+      }
+      return { photo: 0, ...(await sendTg(app, 'sendMessage', { text: t.text, parse_mode: 'HTML', reply_markup: t.keyboard })) };
+    },
+  });
+  let event = null;
+  if (hasDc(app)) event = await dc(app, 'POST', `/guilds/${app.cfg.dc_guild}/scheduled-events`, eventBody(app, p)).catch((e) => logError(app, 'evento Discord', e));
+  await app.run(`UPDATE parties SET dc_msg=?, tg_msg=?, tg_photo=?, dc_event=? WHERE id=?`, res.dc?.id ?? null, res.tg?.message_id ?? null, res.tg?.photo ?? 0, event?.id ?? null, p.id);
+  return res;
+}
+
+const iso = (ts) => new Date(ts * 1000).toISOString();
+function eventBody(app, p) {
+  const f = p.film && filmFacts(p.film), voice = app.cfg.dc_voice;
+  return {
+    name: cut(p.title, 100), privacy_level: 2, scheduled_start_time: iso(p.starts), scheduled_end_time: iso(p.starts + duration(p)),
+    description: cut([f && `${f.durata}. Regia: ${f.regia}. Con ${f.attori}.`, p.note, app.base].filter(Boolean).join('\n'), 1000),
+    ...(voice ? { entity_type: 2, channel_id: voice } : { entity_type: 3, channel_id: null, entity_metadata: { location: 'Discord' } }),
+  };
+}
+
+/** Riallinea la scheda pubblicata su entrambe le piattaforme. */
+export async function refreshCards(app, p, skip) {
+  const t = tgCard(app, p);
+  await Promise.all([
+    skip !== 'dc' && hasDc(app) && p.dc_msg && dc(app, 'PATCH', `/channels/${app.cfg.dc_channel}/messages/${p.dc_msg}`, dcCard(app, p)).catch((e) => logError(app, 'scheda Discord', e)),
+    hasTg(app) && p.tg_msg && tg(app, p.tg_photo ? 'editMessageCaption' : 'editMessageText', {
+      chat_id: app.cfg.tg_chat, message_id: p.tg_msg, [p.tg_photo ? 'caption' : 'text']: t.text, parse_mode: 'HTML', reply_markup: t.keyboard,
+    }).catch((e) => /not modified/.test(e.message) || logError(app, 'scheda Telegram', e)),
+  ]);
+}
+
+/** Avviso breve, agganciato alla scheda della serata. */
+async function notify(app, p, where, textDc, textTg, all) {
+  const ping = all ? dcPing(app) : mentions(app, p, 'dc'), who = all ? { text: '' } : mentions(app, p, 'tg');
+  return both(app, where, {
+    onDc: () => dc(app, 'POST', `/channels/${app.cfg.dc_channel}/messages`, {
+      content: `${ping.text}${textDc}`, allowed_mentions: ping.allow,
+      ...(p.dc_msg ? { message_reference: { message_id: p.dc_msg, fail_if_not_exists: false } } : {}),
+    }),
+    onTg: () => sendTg(app, 'sendMessage', {
+      text: textTg + (who.text ? `\n${who.text}` : ''), parse_mode: 'HTML', link_preview_options: { is_disabled: true },
+      ...(p.tg_msg ? { reply_parameters: { message_id: p.tg_msg, allow_sending_without_reply: true } } : {}),
+    }),
+  });
+}
+
+// ---- Azioni ----
+
+export function startTime(app, date, time) {
+  if (!validDate(date)) throw new UserError('Il giorno non è valido.');
+  if (!validTime(time)) throw new UserError("L'ora non è valida: scrivila come 21:30.");
+  const ts = toUnix(date, time, app.tz);
+  if (ts <= app.now) throw new UserError('Questa data è già passata.');
+  if (ts > app.now + 366 * 86400) throw new UserError('Scegli una data entro un anno.');
+  return ts;
+}
+
+/** Crea la serata e la annuncia ovunque. Un doppio tocco non ne crea due. */
+export async function createParty(app, { filmId, title, date, time, note, person }) {
+  const starts = startTime(app, date, time);
+  const film = filmId ? await getFilm(app, filmId) : null;
+  const name = film ? filmName(film) : cut(String(title || '').trim(), 120);
+  if (!name) throw new UserError('Scegli un film o scrivi un titolo.');
+  const near = await app.one(`SELECT title, starts FROM parties WHERE status='on' AND ABS(starts-?)<10800 LIMIT 1`, starts);
+  const soon = starts - app.now < 40 * 60 ? 1 : 0;
+  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,created,changed,r_30) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
+    film?.id ?? null, name, starts, cut(String(note || '').trim(), 300) || null, person.id, app.now, app.now, soon);
+  if (!row) {
+    const old = await app.one(`SELECT id FROM parties WHERE status='on' AND title=? AND starts=?`, name, starts);
+    return { party: await loadParty(app, old.id), existed: true };
+  }
+  await app.run(`INSERT INTO rsvps VALUES(?,?,'yes')`, row.id, person.id);
+  const party = await loadParty(app, row.id);
+  const res = await announce(app, party);
+  return { party, near, sent: res.sent };
+}
+
+function mayEdit(p, person) {
+  if (p.status !== 'on') throw new UserError('Questa serata è stata annullata.');
+  if (p.host !== person.id && !person.admin) throw new UserError(`Può farlo solo chi ha creato la serata (${p.hostname || '?'}) o un amministratore.`);
+}
+
+export async function cancelParty(app, id, person) {
+  let p = await loadParty(app, id);
+  mayEdit(p, person);
+  const done = await app.one(`UPDATE parties SET status='off', changed=?, seq=seq+1 WHERE id=? AND status='on' RETURNING id`, app.now, id);
+  if (!done) return p;
+  p = { ...p, status: 'off' };
+  await refreshCards(app, p);
+  await notify(app, p, 'annullamento', `Serata annullata: **${md(p.title)}**, <t:${p.starts}:F>.`, `❌ Serata annullata: <b>${html(p.title)}</b>, ${whenText(p.starts, app.now, app.tz)}.`);
+  if (hasDc(app) && p.dc_event) await dc(app, 'PATCH', `/guilds/${app.cfg.dc_guild}/scheduled-events/${p.dc_event}`, { status: p.started ? 3 : 4 }).catch((e) => logError(app, 'evento Discord', e));
+  return p;
+}
+
+export async function moveParty(app, id, date, time, person) {
+  const old = await loadParty(app, id);
+  mayEdit(old, person);
+  if (old.starts <= app.now) throw new UserError('Questa serata è già iniziata.');
+  const starts = startTime(app, date, time);
+  if (starts === old.starts) return old;
+  const r = await app.run(`UPDATE OR IGNORE parties SET starts=?, changed=?, seq=seq+1, r_am=0, r_30=? WHERE id=?`, starts, app.now, starts - app.now < 40 * 60 ? 1 : 0, id);
+  if (!r.meta.changes) throw new UserError('Esiste già una serata uguale in quel momento.');
+  const p = await loadParty(app, id);
+  await refreshCards(app, p);
+  await notify(app, p, 'spostamento', `Serata spostata: **${md(p.title)}** ora è <t:${starts}:F>.`, `🔁 Serata spostata: <b>${html(p.title)}</b> ora è ${whenText(starts, app.now, app.tz)}.`);
+  if (hasDc(app) && p.dc_event) await dc(app, 'PATCH', `/guilds/${app.cfg.dc_guild}/scheduled-events/${p.dc_event}`, { scheduled_start_time: iso(starts), scheduled_end_time: iso(starts + duration(p)) }).catch((e) => logError(app, 'evento Discord', e));
+  return p;
+}
+
+export async function answer(app, id, person, value) {
+  if (!ANSWERS[value]) throw new UserError('Risposta non valida.');
+  const p = await loadParty(app, id);
+  if (p.status !== 'on') throw new UserError('Questa serata è stata annullata.');
+  if (p.starts + duration(p) < app.now) throw new UserError('Questa serata è già finita.');
+  await app.run(`INSERT INTO rsvps VALUES(?,?,?) ON CONFLICT(party_id,person_id) DO UPDATE SET answer=excluded.answer`, id, person.id, value);
+  return loadParty(app, id);
+}
+
+// ---- Promemoria: eseguito ogni 5 minuti ----
+
+async function claim(app, id, flag) {
+  if (!FLAGS.has(flag)) throw new Error(flag);
+  return !!(await app.one(`UPDATE parties SET ${flag}=1 WHERE id=? AND ${flag}=0 RETURNING id`, id));
+}
+
+export async function tickParties(app) {
+  const rows = await app.all(`SELECT id,starts,created,r_am,r_30,started,ended FROM parties WHERE status='on' AND ended=0 AND starts < ? ORDER BY starts LIMIT 6`, app.now + 86400);
+  const here = local(app.now, app.tz);
+  for (const r of rows) {
+    const left = r.starts - app.now;
+    if (left > 0) {
+      const ten = toUnix(here.date, '10:00', app.tz);
+      if (!r.r_30 && left <= 31 * 60) {
+        if (!(await claim(app, r.id, 'r_30'))) continue;
+        const p = await loadParty(app, r.id), min = Math.max(1, Math.round(left / 60));
+        const res = await notify(app, p, 'promemoria', `Si comincia tra ${min} minuti: **${md(p.title)}**${app.cfg.dc_voice ? ` in <#${app.cfg.dc_voice}>` : ''}.`,
+          `⏰ Si comincia tra ${min} minuti: <b>${html(p.title)}</b>.`);
+        if (!res.sent && left > 10 * 60) await app.run(`UPDATE parties SET r_30=0 WHERE id=?`, r.id);
+      } else if (!r.r_am && local(r.starts, app.tz).date === here.date && app.now >= ten && r.created < ten && left > 2 * 3600) {
+        if (!(await claim(app, r.id, 'r_am'))) continue;
+        const p = await loadParty(app, r.id), yes = names(p, 'yes').length;
+        const tail = yes ? `Per ora ${plural(yes, 'presente', 'presenti')}.` : 'Nessuno ha ancora risposto.';
+        const w = whenText(p.starts, app.now, app.tz);
+        const res = await notify(app, p, 'avviso del mattino', `Promemoria: **${md(p.title)}** ${w}. ${tail}`, `☀️ Promemoria: <b>${html(p.title)}</b> ${w}. ${tail}`, true);
+        if (!res.sent) await app.run(`UPDATE parties SET r_am=0 WHERE id=?`, r.id);
+      }
+      continue;
+    }
+    const p = await loadParty(app, r.id), over = app.now > p.starts + duration(p);
+    const flag = over ? 'ended' : 'started';
+    if (r[flag] || !(await claim(app, r.id, flag))) continue;
+    if (hasDc(app) && p.dc_event) await dc(app, 'PATCH', `/guilds/${app.cfg.dc_guild}/scheduled-events/${p.dc_event}`, { status: over ? 3 : 2 }).catch((e) => logError(app, 'evento Discord', e));
+  }
+}
+
+// ---- Scelte rapide per i comandi ----
+
+export function dayChoices(app, n = 25) {
+  const today = local(app.now, app.tz).date;
+  return Array.from({ length: n }, (_, i) => addDays(today, i));
+}
+export const TIMES = ['20:00', '20:30', '21:00', '21:30', '22:00', '22:30'];

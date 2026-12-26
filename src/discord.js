@@ -1,0 +1,224 @@
+import { UserError, json, md, cut, plural } from './util.js';
+import { dayLong, whenText, parseWhen, validTime } from './time.js';
+import { personFor, setNickname, logError } from './db.js';
+import { catalog, filmFacts, filmName, resolveFilm, searchFilms, setWish } from './films.js';
+import { checkNick, cleanNick, syncDiary } from './letterboxd.js';
+import { answer, cancelParty, createParty, dayChoices, dcCard, editable, moveParty, refreshCards, TIMES, upcoming } from './parties.js';
+import { dc } from './net.js';
+
+const S = 3; // opzione di testo
+const film = { type: S, name: 'film', description: 'Titolo, oppure link di Letterboxd, IMDb o TMDB', required: true, autocomplete: true };
+const giorno = { type: S, name: 'giorno', description: 'Scegli o scrivi: domani, sabato, 27/12', required: true, autocomplete: true };
+const ora = { type: S, name: 'ora', description: 'Per esempio 21:30', required: true, autocomplete: true };
+const serata = { type: S, name: 'serata', description: 'Quale serata', required: true, autocomplete: true };
+export const COMMANDS = [
+  { name: 'serata', description: 'Organizza una serata e avvisa tutti', options: [film, giorno, ora, { type: S, name: 'note', description: 'Facoltativo: piattaforma, lingua, cosa portare', max_length: 300 }] },
+  { name: 'serate', description: 'Le prossime serate in programma' },
+  { name: 'film', description: 'Il catalogo dei film che il gruppo vuole vedere', options: [{ type: S, name: 'cerca', description: 'Titolo, regista o attore' }] },
+  { name: 'aggiungi', description: 'Aggiungi un film a quelli che vuoi vedere', options: [film] },
+  { name: 'scegli', description: 'Apri la pagina dove scegli i film toccando le locandine' },
+  { name: 'calendario', description: 'Apri il calendario delle serate' },
+  { name: 'letterboxd', description: 'Collega il tuo profilo Letterboxd (solo nickname)', options: [{ type: S, name: 'nickname', description: 'Il tuo nickname su Letterboxd', required: true }] },
+  { name: 'sposta', description: 'Cambia giorno o ora di una tua serata', options: [serata, giorno, ora] },
+  { name: 'annulla', description: 'Annulla una tua serata', options: [serata] },
+].map((c) => ({ type: 1, ...c }));
+
+const hex = (s) => Uint8Array.from(s.match(/../g) || [], (h) => parseInt(h, 16));
+async function verified(req, body, publicKey) {
+  const sig = req.headers.get('x-signature-ed25519'), ts = req.headers.get('x-signature-timestamp');
+  if (!sig || !ts || !publicKey) return false;
+  try {
+    const key = await crypto.subtle.importKey('raw', hex(publicKey), { name: 'Ed25519' }, false, ['verify']);
+    return await crypto.subtle.verify({ name: 'Ed25519' }, key, hex(sig), new TextEncoder().encode(ts + body));
+  } catch { return false; }
+}
+
+const say = (content, extra = {}) => ({ type: 4, data: { content, flags: 64, allowed_mentions: { parse: [] }, ...extra } });
+const linkBtn = (label, url) => ({ components: [{ type: 1, components: [{ type: 2, style: 5, label, url }] }] });
+
+export async function handleDiscord(app, req) {
+  const body = await req.text();
+  if (!(await verified(req, body, app.cfg.dc_key))) return new Response('firma non valida', { status: 401 });
+  const i = JSON.parse(body);
+  if (i.type === 1) return json({ type: 1 });
+  if (!app.cfg.dc_guild || i.guild_id !== app.cfg.dc_guild) return json(i.type === 4 ? { type: 8, data: { choices: [] } } : say('Questo bot funziona solo nel server in cui è stato configurato.'));
+  try {
+    if (i.type === 4) return json({ type: 8, data: { choices: await suggest(app, i) } });
+    const person = await person4(app, i);
+    return json(await (i.type === 2 ? command(app, i, person) : component(app, i, person)));
+  } catch (e) {
+    if (i.type === 4) return json({ type: 8, data: { choices: [] } });
+    if (!(e instanceof UserError)) await logError(app, 'comando Discord', e);
+    return json(say(e instanceof UserError ? e.message : 'Qualcosa è andato storto. Riprova tra poco.'));
+  }
+}
+
+const opts = (i) => Object.fromEntries((i.data.options || []).map((o) => [o.name, o.value]));
+
+async function person4(app, i) {
+  const u = i.member.user;
+  return personFor(app, 'dc', u.id, i.member.nick || u.global_name || u.username, (BigInt(i.member.permissions || 0) & 0x28n) !== 0n);
+}
+
+async function suggest(app, i) {
+  const f = i.data.options.find((o) => o.focused), v = String(f.value || '').trim();
+  if (f.name === 'giorno') {
+    const days = dayChoices(app, 60).map((d, k) => ({ name: (k === 0 ? 'Oggi, ' : k === 1 ? 'Domani, ' : '') + dayLong(d), value: d }));
+    const hit = v ? days.filter((d) => d.name.toLowerCase().includes(v.toLowerCase())) : days;
+    if (hit.length) return hit.slice(0, 25);
+    const p = parseWhen(v, app.now, app.tz).date;
+    return p ? [{ name: dayLong(p), value: p }] : [];
+  }
+  if (f.name === 'ora') {
+    const t = readTime(v), hit = TIMES.filter((x) => x.startsWith(v));
+    return [...new Set([...(t ? [t] : []), ...hit])].map((x) => ({ name: x, value: x }));
+  }
+  if (f.name === 'serata') {
+    const list = await editable(app, await person4(app, i));
+    return list.filter((p) => p.title.toLowerCase().includes(v.toLowerCase())).map((p) => ({ name: cut(`${p.title}, ${whenText(p.starts, app.now, app.tz)}`, 100), value: String(p.id) })).slice(0, 25);
+  }
+  if (/^https?:/.test(v)) return [{ name: 'Usa questo link', value: v.slice(0, 100) }];
+  const [mine, web] = await Promise.all([
+    catalog(app, { q: v, size: 10 }).then((c) => c.rows),
+    v.length > 1 ? searchFilms(app, v, { timeout: 2000 }).catch(() => []) : [],
+  ]);
+  const seen = new Set(mine.map((x) => x.id));
+  return [...mine.map((x) => ({ name: cut(`${filmName(x)}, lo ${x.n === 1 ? 'vuole 1' : `vogliono in ${x.n}`}`, 100), value: `id:${x.id}` })),
+    ...web.filter((x) => !seen.has(x.id)).map((x) => ({ name: cut(filmName(x), 100), value: `id:${x.id}` }))].slice(0, 25);
+}
+
+function readTime(v) {
+  const m = String(v).trim().match(/^(\d{1,2})(?:[:.](\d{2}))?$/);
+  const t = m && `${m[1].padStart(2, '0')}:${m[2] || '00'}`;
+  return t && validTime(t) ? t : null;
+}
+function readDay(app, v) {
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : parseWhen(v, app.now, app.tz).date;
+  if (!d) throw new UserError('Non capisco il giorno. Scegline uno dall\'elenco, oppure scrivi "domani" o "27/12".');
+  return d;
+}
+function needTime(v) {
+  const t = readTime(v);
+  if (!t) throw new UserError("Non capisco l'ora: scrivila come 21:30.");
+  return t;
+}
+
+/** Risponde subito "sto pensando" e completa dopo: Discord aspetta solo 3 secondi. */
+function later(app, i, job) {
+  app.wait((async () => {
+    let msg;
+    try { msg = await job(); } catch (e) {
+      if (!(e instanceof UserError)) await logError(app, 'comando Discord', e);
+      msg = { content: e instanceof UserError ? e.message : 'Qualcosa è andato storto. Riprova tra poco.' };
+    }
+    await dc(app, 'PATCH', `/webhooks/${i.application_id}/${i.token}/messages/@original`, { allowed_mentions: { parse: [] }, ...msg }).catch((e) => logError(app, 'risposta Discord', e));
+  })());
+  return { type: 5, data: { flags: 64 } };
+}
+
+async function oneFilm(app, text) {
+  const r = await resolveFilm(app, text);
+  if (r.id) return r.id;
+  throw new UserError(`Ci sono più film possibili: ${r.options.map(filmName).join(', ')}.\nRipeti il comando e scegli quello giusto dall'elenco che compare mentre scrivi.`);
+}
+
+export function createdText(app, r) {
+  if (r.existed) return 'Questa serata era già in programma.';
+  let t = `Fatto: ${r.party.title}, ${whenText(r.party.starts, app.now, app.tz)}.`;
+  t += r.sent ? ' Ho avvisato il gruppo.' : " La serata è salvata, ma l'annuncio non è partito: controlla la pagina di configurazione.";
+  if (r.near) t += `\nAttenzione: quasi alla stessa ora c'è anche ${r.near.title}.`;
+  return t;
+}
+
+async function command(app, i, person) {
+  const o = opts(i);
+  switch (i.data.name) {
+    case 'serata': {
+      const date = readDay(app, o.giorno), time = needTime(o.ora);
+      return later(app, i, async () => ({ content: createdText(app, await createParty(app, { filmId: await oneFilm(app, o.film), date, time, note: o.note, person })) }));
+    }
+    case 'serate': {
+      const list = await upcoming(app, 10);
+      if (!list.length) return say('Nessuna serata in programma. Creane una con /serata');
+      return { type: 4, data: { embeds: [{ title: 'Prossime serate', color: 0xff9eb5, ...(app.base ? { url: app.base } : {}),
+        description: list.map((p) => `**${md(p.title)}**\n<t:${p.starts}:F> (<t:${p.starts}:R>)`).join('\n\n') }] } };
+    }
+    case 'film': return { type: 4, data: await filmPage(app, 0, (o.cerca || '').slice(0, 60)) };
+    case 'aggiungi': return later(app, i, async () => {
+      const r = await setWish(app, person, await oneFilm(app, o.film), true), f = filmFacts(r.film);
+      return { content: `Aggiunto: **${md(filmName(r.film))}**\n${f.durata}, regia di ${md(f.regia)}, con ${md(f.attori)}.\nLo ${r.n === 1 ? 'vuoi vedere solo tu, per ora' : `volete vedere in ${r.n}`}.` };
+    });
+    case 'scegli': return say('Questo link è personale: non condividerlo.', linkBtn('Scegli i film', `${app.base}/#film=${person.token}`));
+    case 'calendario': return say('Questo link è personale: con il tuo rispondi alle serate e ne crei di nuove.', linkBtn('Apri il calendario', `${app.base}/#io=${person.token}`));
+    case 'letterboxd': {
+      const nick = cleanNick(o.nickname);
+      return later(app, i, async () => ({ content: await linkNickname(app, person, nick, 'dc') + `\nOra scegli i film che vuoi vedere:`, ...linkBtn('Scegli i film', `${app.base}/#film=${(await person4(app, i)).token}`) }));
+    }
+    case 'sposta': {
+      const date = readDay(app, o.giorno), time = needTime(o.ora);
+      return later(app, i, async () => {
+        const p = await moveParty(app, partyId(o.serata), date, time, person);
+        return { content: `Spostata: ${p.title} ora è ${whenText(p.starts, app.now, app.tz)}.` };
+      });
+    }
+    case 'annulla': return later(app, i, async () => ({ content: `Annullata: ${(await cancelParty(app, partyId(o.serata), person)).title}. Ho avvisato il gruppo.` }));
+  }
+  throw new UserError('Comando sconosciuto.');
+}
+function partyId(v) {
+  if (!/^\d+$/.test(v)) throw new UserError("Scegli la serata dall'elenco che compare mentre scrivi.");
+  return +v;
+}
+
+/** Usato da entrambi i bot. */
+export async function linkNickname(app, person, nick, platform) {
+  const reachable = await checkNick(nick);
+  const m = await setNickname(app, person, nick, platform);
+  const id = m.merged ? m.id : person.id;
+  if (reachable) await syncDiary(app, { id, lb: nick });
+  let t = `Collegato al profilo Letterboxd ${nick}. I film che segni nel diario spariranno da soli dalla tua lista.`;
+  if (m.merged) t += '\nHo riconosciuto anche il tuo altro account: ora Discord e Telegram condividono la tua lista.';
+  if (!reachable) t += '\nIn questo momento Letterboxd non risponde: riproverò da solo.';
+  return t;
+}
+
+const PAGE = 10;
+async function filmPage(app, page, q) {
+  const { rows, total } = await catalog(app, { q, page, size: PAGE });
+  if (!rows.length) return { content: q ? `Nessun film del catalogo corrisponde a "${md(q)}".` : 'Il catalogo è ancora vuoto. Ognuno può aggiungere film con /scegli o /aggiungi', embeds: [], components: [], allowed_mentions: { parse: [] } };
+  const pages = Math.ceil(total / PAGE), key = cut(q, 60);
+  return {
+    content: '',
+    embeds: [{
+      title: q ? cut(`Film: ${q}`, 200) : 'Film che vogliamo vedere', color: 0xff9eb5,
+      description: rows.map((f) => {
+        const x = filmFacts(f);
+        return `**${md(filmName(f))}**, ${plural(f.n, 'interessato', 'interessati')}\n${x.durata}, regia di ${md(x.regia)}, con ${md(x.attori)}`;
+      }).join('\n\n').slice(0, 4000),
+      footer: { text: `Pagina ${page + 1} di ${pages}, ${plural(total, 'film', 'film')}. Dati: TMDB` },
+    }],
+    components: [
+      { type: 1, components: [{ type: 3, custom_id: 'w', placeholder: 'Voglio vederlo anch\'io', options: rows.map((f) => ({ label: cut(filmName(f), 100), value: String(f.id) })) }] },
+      ...(pages > 1 ? [{ type: 1, components: [
+        { type: 2, style: 2, label: 'Indietro', custom_id: `p:${page - 1}:${key}`, disabled: page === 0 },
+        { type: 2, style: 2, label: 'Avanti', custom_id: `p:${page + 1}:${key}`, disabled: page >= pages - 1 },
+      ] }] : []),
+    ],
+    allowed_mentions: { parse: [] },
+  };
+}
+
+async function component(app, i, person) {
+  const [kind, a, ...rest] = i.data.custom_id.split(':');
+  if (kind === 'r') {
+    const p = await answer(app, +a, person, rest[0]);
+    app.wait(refreshCards(app, p, 'dc'));
+    return { type: 7, data: dcCard(app, p) };
+  }
+  if (kind === 'p') return { type: 7, data: await filmPage(app, Math.max(0, +a), rest.join(':')) };
+  if (kind === 'w') {
+    const r = await setWish(app, person, +i.data.values[0]);
+    return say(r.on ? `**${md(filmName(r.film))}** è nella tua lista. Interessati: ${r.n}.` : `**${md(filmName(r.film))}** tolto dalla tua lista.`);
+  }
+  throw new UserError('Pulsante non più valido.');
+}

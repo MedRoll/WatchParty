@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0b3a32">
+<title>Watch Party</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b3a32'/%3E%3Cpath d='M7 14a4 4 0 0 1 8 0v4h2v-4a4 4 0 0 1 8 0v11H7z' fill='%23ff9eb5'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#calendario">Watch Party</a>
+  <nav aria-label="Sezioni">
+    <a href="#calendario" data-nav="calendario">Calendario</a>
+    <a href="#film" data-nav="film">Film</a>
+  </nav>
+  <button class="btn main" id="new">Nuova serata</button>
+</header>
+<p class="banner" id="banner" hidden></p>
+
+<main id="calendario" class="cal">
+  <section class="night" id="night" aria-live="polite"></section>
+  <section class="month" aria-label="Calendario">
+    <div class="monthbar">
+      <h2 id="mname"></h2>
+      <button class="btn ico" id="prev" aria-label="Mese precedente">‹</button>
+      <button class="btn ico" id="next" aria-label="Mese successivo">›</button>
+      <button class="btn" id="sub">Aggiungi al tuo calendario</button>
+    </div>
+    <div class="dow" aria-hidden="true"><span>lun</span><span>mar</span><span>mer</span><span>gio</span><span>ven</span><span>sab</span><span>dom</span></div>
+    <div class="grid" id="grid"></div>
+  </section>
+</main>
+
+<main id="film" class="films" hidden>
+  <div class="tools">
+    <div class="tabs" role="group" aria-label="Quali film">
+      <button data-tab="gruppo">Del gruppo</button><button data-tab="miei">I miei</button><button data-tab="popolari">Popolari</button>
+    </div>
+    <label class="search"><span class="vh">Cerca</span><input id="q" type="search" placeholder="Titolo, regista o attore" autocomplete="off"></label>
+    <button class="btn" id="imp">Importa da Letterboxd</button>
+  </div>
+  <p class="hint" id="fhint"></p>
+  <div class="shelf" id="shelf"></div>
+  <button class="btn more" id="more" hidden>Mostra altri film</button>
+</main>
+
+<footer>
+  <p>Dati e locandine: <a href="https://www.themoviedb.org" rel="noopener">TMDB</a>. This product uses the TMDB API but is not endorsed or certified by TMDB.</p>
+</footer>
+
+<dialog id="dnew" aria-labelledby="dnewt"><form method="dialog" id="fnew">
+  <h2 id="dnewt">Nuova serata</h2>
+  <div id="pick">
+    <label>Film<input id="fq" type="search" placeholder="Cerca un film" autocomplete="off"></label>
+    <div class="results" id="fres"></div>
+    <button type="button" class="link" id="free">Il film non è ancora deciso</button>
+  </div>
+  <div id="picked" class="picked" hidden></div>
+  <label id="ltitle" hidden>Titolo della serata<input id="ftitle" maxlength="120" placeholder="Per esempio: serata horror, film da votare"></label>
+  <div class="two"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>
+  <label>Note (facoltative)<input id="fnote" maxlength="300" placeholder="Piattaforma, lingua, chi condivide lo schermo"></label>
+  <p class="err" role="alert"></p>
+  <div class="acts"><button type="button" class="btn" data-close>Chiudi</button><button class="btn main" id="fgo">Crea e avvisa tutti</button></div>
+</form></dialog>
+
+<dialog id="dmove" aria-labelledby="dmovet"><form method="dialog" id="fmove">
+  <h2 id="dmovet">Sposta la serata</h2>
+  <div class="two"><label>Giorno<input type="date" id="mdate" required></label><label>Ora<input type="time" id="mtime" required></label></div>
+  <p class="err" role="alert"></p>
+  <div class="acts"><button type="button" class="btn" data-close>Chiudi</button><button class="btn main">Sposta e avvisa tutti</button></div>
+</form></dialog>
+
+<dialog id="dcancel" aria-labelledby="dcancelt"><form method="dialog" id="fcancel">
+  <h2 id="dcancelt">Annullare la serata?</h2>
+  <p id="cwhat"></p>
+  <p class="err" role="alert"></p>
+  <div class="acts"><button type="button" class="btn" data-close>Tienila</button><button class="btn main">Annulla la serata</button></div>
+</form></dialog>
+
+<dialog id="dsub" aria-labelledby="dsubt">
+  <h2 id="dsubt">Aggiungi al tuo calendario</h2>
+  <p>Le serate compaiono nel calendario del telefono e si aggiornano da sole. Google può impiegare fino a un giorno a mostrare le modifiche: per gli avvisi contano Discord e Telegram.</p>
+  <div class="col"><a class="btn main" id="sgoogle" target="_blank" rel="noopener">Google Calendar</a><a class="btn main" id="sapple">iPhone, iPad e Mac</a><button class="btn" id="scopy">Copia l'indirizzo per altre app</button></div>
+  <div class="acts"><button class="btn" data-close>Chiudi</button></div>
+</dialog>
+
+<dialog id="dimp" aria-labelledby="dimpt">
+  <h2 id="dimpt">Importa da Letterboxd</h2>
+  <p>Conviene solo se hai già una watchlist lunga. Si fa una volta sola.</p>
+  <ol><li>Apri <a href="https://letterboxd.com/settings/data/" target="_blank" rel="noopener">le impostazioni dei dati su Letterboxd</a> e scegli di esportare i tuoi dati.</li><li>Scegli qui sotto il file scaricato, così com'è.</li></ol>
+  <label class="file btn main">Scegli il file<input type="file" id="ifile" accept=".zip,.csv"></label>
+  <p id="istat" role="status"></p>
+  <p class="err" role="alert"></p>
+  <div class="acts"><button class="btn" data-close>Chiudi</button></div>
+</dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
