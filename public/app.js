@@ -64,7 +64,7 @@ function draw() {
   $('who').hidden = !S.me; if (S.me) $('who').firstElementChild.textContent = `Collegato come ${S.me.name}.`;
   $('new').hidden = !S.me;
   if (!all().some((p) => p.id === sel && !p.off)) sel = coming()[0]?.id ?? S.ideas[0]?.id ?? null;
-  drawHero(); drawRows(); drawMonth();
+  drawHero(); fitTitle(); drawRows(); drawMonth();
 }
 function select(id, scroll = true) {
   sel = id; const p = all().find((x) => x.id === id);
@@ -77,6 +77,14 @@ function sizeClass(t) {
   const word = Math.max(...t.split(/\s+/).map((x) => x.length));
   return t.length > 34 || word > 14 ? 'xs' : t.length > 20 || word > 11 ? 'sm' : t.length > 11 || word > 9 ? 'md' : '';
 }
+/** Se una parola non entra nel riquadro, rimpicciolisce il titolo invece di spezzarla. */
+function fitTitle() {
+  const h = $('hero').querySelector('h1'); if (!h || !h.clientWidth) return;
+  h.style.fontSize = ''; h.style.overflowWrap = 'normal';
+  for (let i = 0; i < 3 && h.scrollWidth > h.clientWidth; i++) h.style.fontSize = Math.max(28, Math.floor(parseFloat(getComputedStyle(h).fontSize) * h.clientWidth / h.scrollWidth) - 1) + 'px';
+  h.style.overflowWrap = '';
+}
+addEventListener('resize', fitTitle); document.fonts?.ready.then(fitTitle);
 function drawHero() {
   const box = $('hero'), p = all().find((x) => x.id === sel);
   if (!p) {
@@ -423,6 +431,7 @@ function route() {
   if (film && S) loadFilms();
   if (seen && S) loadSeen();
   if (location.hash === '#mese') $('mese').scrollIntoView();
+  if (!film && !seen) fitTitle();
   if (location.hash === '#calendario') scrollTo(0, 0);
 }
 async function start() {
