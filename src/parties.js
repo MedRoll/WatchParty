@@ -1,5 +1,5 @@
-import { UserError, html, md, cut, plural } from './util.js';
-import { TBD, local, toUnix, validDate, validTime, whenText, addDays } from './time.js';
+import { UserError, html, md, cut, norm, plural } from './util.js';
+import { TBD, dayShort, local, toUnix, validDate, validTime, whenText, addDays } from './time.js';
 import { getFilm, filmName, filmFacts } from './films.js';
 import { tg, dc, hasTg, hasDc } from './net.js';
 import { logError } from './db.js';
@@ -7,6 +7,8 @@ import { logError } from './db.js';
 const POSTER = 'https://image.tmdb.org/t/p/w342';
 const COLOR = 0xff9eb5, COLOR_OFF = 0x6b7f7a;
 export const ANSWERS = { yes: 'Ci sono', maybe: 'Forse', no: 'No' };
+/** Tipi di serata: corrispondono alle etichette del forum Discord con lo stesso nome. */
+export const KINDS = ['film', 'serie tv', 'anime', 'manga', 'altro'];
 const FLAGS = new Set(['r_am', 'r_30', 'started', 'ended']);
 
 /** Con l'ora da decidere la serata occupa la giornata: vale fino a mezzanotte. */
@@ -119,10 +121,45 @@ async function both(app, where, { onDc, onTg }) {
   return { dc: d.value, tg: t.value, sent: !used.length || used.some((x) => x.status === 'fulfilled') };
 }
 
+/** Dove si trova la scheda Discord: un canale di testo, oppure il post nel forum. */
+const dcChan = (app, p) => p.dc_chan || app.cfg.dc_channel;
+const isPost = (p) => !!p.dc_msg && p.dc_chan === p.dc_msg; // nei forum il primo messaggio ha lo stesso id del post
+
+function postName(app, p) {
+  const l = local(p.starts, app.tz), w = `${dayShort(l.date)}${p.tbd ? ', ora da decidere' : ` ${l.time}`}`;
+  return `${p.status === 'on' ? '' : 'ANNULLATA: '}${cut(p.title, 60)}, ${w}`;
+}
+
+/** Apre un post nel forum, con l'etichetta che corrisponde al tipo di serata. */
+async function forumPost(app, p, message) {
+  const forum = await dc(app, 'GET', `/channels/${app.cfg.dc_channel}`), tags = forum.available_tags || [];
+  const find = (name) => tags.find((t) => norm(t.name) === name && !t.moderated);
+  const tag = find(p.film ? 'film' : p.kind || 'altro') || find('altro') || ((forum.flags & 16) ? tags.find((t) => !t.moderated) : null);
+  const post = await dc(app, 'POST', `/channels/${app.cfg.dc_channel}/threads`, {
+    name: postName(app, p), auto_archive_duration: 10080, ...(tag ? { applied_tags: [tag.id] } : {}), message,
+  });
+  return { id: post.message?.id || post.id, chan: post.id };
+}
+
+/** Aggiorna la scheda; se nel frattempo Discord ha archiviato il post, lo riapre. */
+async function editDcCard(app, p) {
+  const send = () => dc(app, 'PATCH', `/channels/${dcChan(app, p)}/messages/${p.dc_msg}`, dcCard(app, p));
+  try { await send(); } catch (e) {
+    if (!isPost(p) || !/archiv/i.test(e.message)) throw e;
+    await dc(app, 'PATCH', `/channels/${p.dc_chan}`, { archived: false });
+    await send();
+  }
+}
+const renamePost = (app, p) => (hasDc(app) && isPost(p) ? dc(app, 'PATCH', `/channels/${p.dc_chan}`, { name: postName(app, p) }).catch((e) => logError(app, 'titolo del post Discord', e)) : null);
+
 export async function announce(app, p) {
   const c = dcCard(app, p), t = tgCard(app, p), ping = dcPing(app);
   const res = await both(app, 'annuncio', {
-    onDc: () => dc(app, 'POST', `/channels/${app.cfg.dc_channel}/messages`, { ...c, content: `${ping.text}Nuova serata: **${md(p.title)}**`, allowed_mentions: ping.allow }),
+    onDc: async () => {
+      const message = { ...c, content: `${ping.text}Nuova serata: **${md(p.title)}**`, allowed_mentions: ping.allow };
+      if (app.cfg.dc_forum) return forumPost(app, p, message);
+      return { id: (await dc(app, 'POST', `/channels/${app.cfg.dc_channel}/messages`, message)).id, chan: app.cfg.dc_channel };
+    },
     onTg: async () => {
       if (p.film?.poster) {
         try {
@@ -134,7 +171,7 @@ export async function announce(app, p) {
   });
   let event = null;
   if (!p.tbd) event = await createEvent(app, p);
-  await app.run(`UPDATE parties SET dc_msg=?, tg_msg=?, tg_photo=?, dc_event=? WHERE id=?`, res.dc?.id ?? null, res.tg?.id ?? null, res.tg?.withPhoto ?? 0, event?.id ?? null, p.id);
+  await app.run(`UPDATE parties SET dc_msg=?, dc_chan=?, tg_msg=?, tg_photo=?, dc_event=? WHERE id=?`, res.dc?.id ?? null, res.dc?.chan ?? null, res.tg?.id ?? null, res.tg?.withPhoto ?? 0, event?.id ?? null, p.id);
   return res;
 }
 
@@ -156,7 +193,7 @@ function eventBody(app, p) {
 export async function refreshCards(app, p, skip) {
   const t = tgCard(app, p);
   await Promise.all([
-    skip !== 'dc' && hasDc(app) && p.dc_msg && dc(app, 'PATCH', `/channels/${app.cfg.dc_channel}/messages/${p.dc_msg}`, dcCard(app, p)).catch((e) => logError(app, 'scheda Discord', e)),
+    skip !== 'dc' && hasDc(app) && p.dc_msg && editDcCard(app, p).catch((e) => logError(app, 'scheda Discord', e)),
     hasTg(app) && p.tg_msg && tg(app, p.tg_photo ? 'editMessageCaption' : 'editMessageText', {
       chat_id: app.cfg.tg_chat, message_id: p.tg_msg, [p.tg_photo ? 'caption' : 'text']: t.text, parse_mode: 'HTML', reply_markup: t.keyboard,
     }).catch((e) => /not modified/.test(e.message) || logError(app, 'scheda Telegram', e)),
@@ -167,7 +204,7 @@ export async function refreshCards(app, p, skip) {
 async function notify(app, p, where, textDc, textTg, all) {
   const ping = all ? dcPing(app) : mentions(app, p, 'dc'), who = all ? { text: '' } : mentions(app, p, 'tg');
   return both(app, where, {
-    onDc: () => dc(app, 'POST', `/channels/${app.cfg.dc_channel}/messages`, {
+    onDc: () => dc(app, 'POST', `/channels/${dcChan(app, p)}/messages`, {
       content: `${ping.text}${textDc}`, allowed_mentions: ping.allow,
       ...(p.dc_msg ? { message_reference: { message_id: p.dc_msg, fail_if_not_exists: false } } : {}),
     }),
@@ -195,7 +232,7 @@ export function startTime(app, date, time) {
 }
 
 /** Crea la serata e la annuncia ovunque. Un doppio tocco non ne crea due. */
-export async function createParty(app, { filmId, title, date, time, note, person }) {
+export async function createParty(app, { filmId, title, kind, date, time, note, person }) {
   const starts = startTime(app, date, time);
   const film = filmId ? await getFilm(app, filmId) : null;
   const name = film ? filmName(film) : cut(String(title || '').trim(), 120);
@@ -203,8 +240,8 @@ export async function createParty(app, { filmId, title, date, time, note, person
   const tbd = time === TBD ? 1 : 0;
   const near = tbd ? null : await app.one(`SELECT title, starts FROM parties WHERE status='on' AND tbd=0 AND ABS(starts-?)<10800 LIMIT 1`, starts);
   const soon = starts - app.now < 40 * 60 ? 1 : 0;
-  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,created,changed,r_30,tbd) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
-    film?.id ?? null, name, starts, cut(String(note || '').trim(), 300) || null, person.id, app.now, app.now, soon, tbd);
+  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,created,changed,r_30,tbd,kind) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING RETURNING id`,
+    film?.id ?? null, name, starts, cut(String(note || '').trim(), 300) || null, person.id, app.now, app.now, soon, tbd, film ? 'film' : KINDS.includes(kind) ? kind : 'altro');
   if (!row) {
     const old = await app.one(`SELECT id FROM parties WHERE status='on' AND title=? AND starts=?`, name, starts);
     return { party: await loadParty(app, old.id), existed: true };
@@ -228,6 +265,7 @@ export async function cancelParty(app, id, person) {
   p = { ...p, status: 'off' };
   await refreshCards(app, p);
   await notify(app, p, 'annullamento', `Serata annullata: **${md(p.title)}**, ${dcWhen(app, p)}.`, `❌ Serata annullata: <b>${html(p.title)}</b>, ${when(app, p)}.`);
+  await renamePost(app, p);
   await patchEvent(app, p, { status: p.started ? 3 : 4 });
   return p;
 }
@@ -251,6 +289,7 @@ export async function moveParty(app, id, { date, time }, person) {
     const ask = 'Se non puoi più, cambia la tua risposta.';
     await notify(app, p, 'spostamento', `Serata spostata: **${md(p.title)}** ora è ${dcWhen(app, p)}. Prima era ${dcWhen(app, old)}. ${ask}`, `🔁 Serata spostata: <b>${html(p.title)}</b> ora è ${when(app, p)}. Prima era ${when(app, old)}. ${ask}`);
   }
+  await renamePost(app, p);
   if (tbd) {
     if (p.dc_event) { await patchEvent(app, p, { status: 4 }); await app.run(`UPDATE parties SET dc_event=NULL WHERE id=?`, id); }
   } else if (p.dc_event) await patchEvent(app, p, { scheduled_start_time: iso(starts), scheduled_end_time: iso(starts + duration(p)) });

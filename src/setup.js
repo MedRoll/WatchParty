@@ -5,8 +5,8 @@ import { COMMANDS } from './discord.js';
 import { TG_COMMANDS } from './telegram.js';
 import { dc, tg, hasDc, hasTg } from './net.js';
 
-// Vedere il canale, scrivere, incorporare link, menzionare @everyone, entrare in vocale, gestire e creare eventi
-const PERMS = [10n, 11n, 14n, 17n, 20n, 33n, 44n].reduce((a, b) => a | (1n << b), 0n).toString();
+// Vedere il canale, scrivere, incorporare link, menzionare @everyone, entrare in vocale, gestire e creare eventi, scrivere nei post dei forum
+const PERMS = [10n, 11n, 14n, 17n, 20n, 33n, 38n, 44n].reduce((a, b) => a | (1n << b), 0n).toString();
 
 export async function handleSetup(app, req, url) {
   const b = await req.json().catch(() => ({}));
@@ -59,8 +59,8 @@ async function installDiscord(app) {
   const out = [];
   for (const g of guilds.slice(0, 5)) {
     const [ch, roles] = await Promise.all([dc(app, 'GET', `/guilds/${g.id}/channels`), dc(app, 'GET', `/guilds/${g.id}/roles`)]);
-    const by = (t) => ch.filter((c) => t.includes(c.type)).sort((x, y) => x.position - y.position).map((c) => ({ id: c.id, name: c.name }));
-    out.push({ id: g.id, name: g.name, text: by([0, 5]), voice: by([2]), roles: roles.filter((r) => r.id !== g.id && !r.managed).map((r) => ({ id: r.id, name: r.name })) });
+    const by = (t) => ch.filter((c) => t.includes(c.type)).sort((x, y) => x.position - y.position).map((c) => ({ id: c.id, name: c.name, forum: c.type === 15 }));
+    out.push({ id: g.id, name: g.name, text: by([0, 5, 15]), voice: by([2]), roles: roles.filter((r) => r.id !== g.id && !r.managed).map((r) => ({ id: r.id, name: r.name })) });
   }
   const c = app.cfg;
   return {
@@ -73,15 +73,17 @@ async function installDiscord(app) {
 async function saveDiscord(app, b) {
   const id = (v) => /^\d{5,25}$/.test(v || '');
   if (!id(b.guild) || !id(b.channel)) throw new UserError('Scegli il server e il canale degli annunci.');
+  const channel = await dc(app, 'GET', `/channels/${b.channel}`);
   await dc(app, 'PUT', `/applications/${app.cfg.dc_app}/guilds/${b.guild}/commands`, COMMANDS);
-  await setCfg(app, { dc_guild: b.guild, dc_channel: b.channel, dc_voice: id(b.voice) ? b.voice : '', dc_ping: b.ping === 'everyone' || id(b.ping) ? b.ping : '' });
+  await setCfg(app, { dc_guild: b.guild, dc_channel: b.channel, dc_forum: channel.type === 15 ? '1' : '', dc_voice: id(b.voice) ? b.voice : '', dc_ping: b.ping === 'everyone' || id(b.ping) ? b.ping : '' });
 }
 
 async function sendTest(app) {
   const text = 'Prova riuscita: gli annunci delle serate arriveranno qui.';
   const run = (on, f) => (on ? f().then(() => 'ok', (e) => e.message) : 'non collegato');
   const [discord, telegram] = await Promise.all([
-    run(hasDc(app), () => dc(app, 'POST', `/channels/${app.cfg.dc_channel}/messages`, { content: text })),
+    // In un forum il messaggio di prova aprirebbe un post: si controlla solo l'accesso.
+    run(hasDc(app), () => (app.cfg.dc_forum ? dc(app, 'GET', `/channels/${app.cfg.dc_channel}`) : dc(app, 'POST', `/channels/${app.cfg.dc_channel}/messages`, { content: text }))),
     run(hasTg(app), () => tg(app, 'sendMessage', { chat_id: app.cfg.tg_chat, text, ...(app.cfg.tg_topic ? { message_thread_id: +app.cfg.tg_topic } : {}) })),
   ]);
   return { discord, telegram };

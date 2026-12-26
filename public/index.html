@@ -5,35 +5,44 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#0b3a32">
+<meta name="theme-color" content="#17134f">
 <title>Watch Party</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b3a32'/%3E%3Cpath d='M7 14a4 4 0 0 1 8 0v4h2v-4a4 4 0 0 1 8 0v11H7z' fill='%23ff9eb5'/%3E%3C/svg%3E">
-<link rel="preload" href="/fonts/display.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2317134f'/%3E%3Cpath d='M7 14a4 4 0 0 1 8 0v4h2v-4a4 4 0 0 1 8 0v11H7z' fill='%23ffcf2e'/%3E%3C/svg%3E">
+<link rel="preload" href="/fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
+<script>try{document.documentElement.dataset.tema=localStorage.getItem("wp_tema")==="giallo"?"giallo":"notte"}catch{document.documentElement.dataset.tema="notte"}</script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header class="top">
   <a class="brand" href="#calendario">Watch Party</a>
   <nav aria-label="Sezioni">
-    <a href="#calendario" data-nav="calendario">Calendario</a>
+    <a href="#calendario" data-nav="calendario">Programma</a>
+    <a href="#mese" data-nav="mese" class="solotel">Mese</a>
     <a href="#film" data-nav="film">Film</a>
   </nav>
+  <button class="tema" id="tema"></button>
   <button class="btn main" id="new">Nuova serata</button>
 </header>
 <p class="banner" id="banner" hidden></p>
 
 <main id="calendario" class="cal">
-  <section class="night" id="night" aria-live="polite"></section>
-  <section class="month" aria-label="Calendario">
+  <div class="prog">
+    <section class="hero" id="hero" aria-live="polite"></section>
+    <section id="rows" aria-label="Prossime serate"></section>
+    <details class="off" id="off" hidden><summary></summary><div></div></details>
+  </div>
+  <aside class="panel" id="mese">
     <div class="monthbar">
       <h2 id="mname"></h2>
-      <button class="btn ico" id="prev" aria-label="Mese precedente">‹</button>
-      <button class="btn ico" id="next" aria-label="Mese successivo">›</button>
-      <button class="btn" id="sub">Aggiungi al tuo calendario</button>
+      <button class="ico" id="prev" aria-label="Mese precedente"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="M11 2 5 8l6 6"/></svg></button>
+      <button class="ico" id="next" aria-label="Mese successivo"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="3" aria-hidden="true"><path d="m5 2 6 6-6 6"/></svg></button>
     </div>
     <div class="dow" aria-hidden="true"><span>lun</span><span>mar</span><span>mer</span><span>gio</span><span>ven</span><span>sab</span><span>dom</span></div>
     <div class="grid" id="grid"></div>
-  </section>
+    <p class="legend" id="legend"></p>
+    <button class="btn hi" id="sub">Aggiungi al tuo calendario</button>
+    <div class="top3" id="top3" hidden><h2>I più richiesti dal gruppo</h2><ul></ul></div>
+  </aside>
 </main>
 
 <main id="film" class="films" hidden>
@@ -58,10 +67,14 @@
   <div id="pick">
     <label>Film<input id="fq" type="search" placeholder="Cerca un film" autocomplete="off"></label>
     <div class="results" id="fres"></div>
-    <button type="button" class="link" id="free">Il film non è ancora deciso</button>
+    <button type="button" class="link" id="free">Non è un film, o non è ancora deciso</button>
   </div>
   <div id="picked" class="picked" hidden></div>
-  <label id="ltitle" hidden>Titolo della serata<input id="ftitle" maxlength="120" placeholder="Per esempio: serata horror, film da votare"></label>
+  <div id="ltitle" hidden>
+    <label>Titolo della serata<input id="ftitle" maxlength="120" placeholder="Per esempio: Attack on Titan, episodi 1-4"></label>
+    <label>Tipo<select id="fkind"><option value="film">Film da decidere</option><option value="serie tv">Serie TV</option><option value="anime">Anime</option><option value="manga">Manga</option><option value="altro">Altro</option></select></label>
+    <button type="button" class="link" id="unfree">Scegli un film</button>
+  </div>
   <div class="two"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>
   <label class="check"><input type="checkbox" id="ftbd">L'ora è ancora da decidere</label>
   <label>Note (facoltative)<input id="fnote" maxlength="300" placeholder="Piattaforma, lingua, chi condivide lo schermo"></label>

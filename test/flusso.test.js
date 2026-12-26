@@ -228,9 +228,33 @@ test('Telegram: spostare con un orario preciso, o solo il giorno', async () => {
 test('aggiornamento: il database già in uso conserva le serate', async () => {
   const w2 = await makeWorld();
   try {
-    const old = SCHEMA.map((x) => x.replace(', tbd INTEGER DEFAULT 0', '')); assert.notDeepEqual(old, SCHEMA);
+    const old = SCHEMA.map((x) => x.replace(', tbd INTEGER DEFAULT 0, dc_chan TEXT, kind TEXT', '')); assert.notDeepEqual(old, SCHEMA);
     await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
     const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
-    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '2');
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '3');
+  } finally { await w2.mf.dispose(); }
+});
+
+test('forum Discord: ogni serata diventa un post con etichetta, avvisi e titolo aggiornati', async () => {
+  const w2 = await makeWorld();
+  try {
+    await w2.setup('82000');
+    let c = await w2.since(() => w2.cmd(10, 'serata', { film: 'id:348', giorno: day(2), ora: '21:30' }));
+    const post = last(c, '/channels/82000/threads').body;
+    assert.match(post.name, /^Alien \(1979\), .* 21:30$/); assert.deepEqual(post.applied_tags, ['1']); assert.match(post.message.content, /@everyone/); assert.equal(post.message.components[0].components.length, 4);
+    const row = await w2.db.prepare('SELECT dc_msg, dc_chan FROM parties').first(); assert.equal(row.dc_msg, row.dc_chan);
+    c = await w2.since(() => w2.tgPress(2, 'r:1:yes')); assert.ok(c.some((x) => x.path.endsWith(`/channels/${row.dc_chan}/messages/${row.dc_msg}`)));
+    w2.archived = true; c = await w2.since(() => w2.tgPress(3, 'r:1:yes'));
+    assert.equal(c.filter((x) => x.method === 'PATCH' && x.path.includes(`/messages/${row.dc_msg}`)).length, 2, 'riapre il post archiviato e riprova');
+    c = await w2.since(() => w2.cmd(10, 'sposta', { serata: '1', giorno: day(3) }));
+    assert.match(c.find((x) => x.method === 'PATCH' && x.path.endsWith(`/channels/${row.dc_chan}`)).body.name, /21:30$/);
+    assert.ok(c.some((x) => x.method === 'POST' && x.path.endsWith(`/channels/${row.dc_chan}/messages`)), 'gli avvisi vanno nel post');
+    c = await w2.since(() => w2.cmd(10, 'annulla', { serata: '1' })); assert.match(c.find((x) => x.body?.name && x.path.endsWith(`/channels/${row.dc_chan}`)).body.name, /^ANNULLATA/);
+    const t = await w2.token('dc', 10);
+    for (const [kind, tag] of [['serie tv', '2'], ['manga', '5'], ['inventato', '5']]) {
+      c = await w2.since(() => w2.api('party', t, { title: 'Prova ' + kind, kind, date: day(4), tbd: true })); assert.deepEqual(last(c, '/channels/82000/threads').body.applied_tags, [tag]);
+    }
+    assert.match(last(c, '/channels/82000/threads').body.name, /ora da decidere$/);
+    c = await w2.since(() => w2.post('/api/setup', { key: 'chiave-di-prova', action: 'test' })); assert.ok(!last(c, '/threads'));
   } finally { await w2.mf.dispose(); }
 });

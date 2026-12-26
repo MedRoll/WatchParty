@@ -52,7 +52,12 @@ export async function makeWorld({ vars = {} } = {}) {
       const p = u.pathname.replace('/api/v10', '');
       if (p === '/applications/@me') { if (body) { endpoint = body.interactions_endpoint_url; } return J({ id: '900', name: 'Prova', verify_key: pub, interactions_endpoint_url: endpoint }); }
       if (p === '/users/@me/guilds') return J([{ id: '70000', name: 'Amici' }]);
-      if (p.endsWith('/channels')) return J([{ id: '80000', name: 'annunci', type: 0, position: 1 }, { id: '81000', name: 'Cinema', type: 2, position: 2 }]);
+      if (p.endsWith('/channels')) return J([{ id: '80000', name: 'annunci', type: 0, position: 1 }, { id: '81000', name: 'Cinema', type: 2, position: 2 }, { id: '82000', name: 'proposte-watchparty', type: 15, position: 3 }]);
+      if (p === '/channels/80000' && !body) return J({ id: '80000', type: 0 });
+      if (p === '/channels/82000' && !body) return J({ id: '82000', type: 15, flags: 16, available_tags: [{ id: '1', name: 'film' }, { id: '2', name: 'serie tv' }, { id: '3', name: 'anime' }, { id: '5', name: 'altro' }] });
+      if (p === '/channels/82000/threads') { const id = String(++msg); return J({ id, message: { id } }); }
+      if (world.archived && call.method === 'PATCH' && p.includes('/messages/')) { return J({ message: 'Thread is archived', code: 50083 }, 400); }
+      if (body?.archived === false) world.archived = false;
       if (p.endsWith('/roles')) return J([{ id: '70000', name: '@everyone' }, { id: '71000', name: 'Cinefili' }]);
       return J({ id: String(++msg) });
     }
@@ -69,9 +74,9 @@ export async function makeWorld({ vars = {} } = {}) {
     mf, db, calls, down, diary: 0, wait, base,
     since(fn) { const n = calls.length; return fn().then(wait).then(() => calls.slice(n)); },
     post: (path, body, headers = {}) => mf.dispatchFetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }),
-    async setup() {
+    async setup(channel = '80000') {
       await world.post('/api/setup', { key: 'chiave-di-prova' });
-      await world.post('/api/setup', { key: 'chiave-di-prova', action: 'discord', guild: '70000', channel: '80000', voice: '81000', ping: 'everyone' });
+      await world.post('/api/setup', { key: 'chiave-di-prova', action: 'discord', guild: '70000', channel, voice: '81000', ping: 'everyone' });
       const code = (await db.prepare(`SELECT v FROM kv WHERE k='tg_code'`).first()).v;
       await world.tgMsg(1, `/start@provabot ${code}`);
     },

@@ -8,6 +8,9 @@
 - Calendario online consultabile e abbonabile (Google, iPhone).
 - Catalogo senza duplicati. Per film: titolo, anno, durata in minuti, regista, attore 1, attore 2, numero di interessati.
 - Nessuna password Letterboxd e nessun download obbligatorio: nickname una volta, scelta dei film con un tocco, rimozione automatica dei film segnati nel diario (feed RSS pubblico).
+- Ora da decidere: il giorno si fissa subito, l'ora dopo, con avviso al gruppo.
+- Annunci Discord in un canale di testo o in un forum (un post per serata, etichetta secondo il tipo).
+- Grafica "Manifesto": tema Notte di base, Giallo a scelta con un pulsante.
 - Escluso: lettura automatica delle pagine watchlist (vietata dai termini di Letterboxd). L'archivio esportato ufficialmente è una scorciatoia facoltativa.
 
 **Approcci valutati.** Cloudflare Workers gratuito (scelto: sempre acceso, installazione da browser); bot sul PC (gli avvisi non partono a PC spento); GitHub Actions (troppo impreciso per avvisi a 30 minuti).

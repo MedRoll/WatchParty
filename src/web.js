@@ -19,7 +19,7 @@ export async function handleApi(app, req, url) {
     if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, n: r.n, mine: r.on, ready: 1 }) }); }
     if (path === 'rsvp') { const p = await answer(app, +body.party, need(), body.answer); app.wait(refreshCards(app, p)); return json(await state(app, me)); }
     if (path === 'party') {
-      const r = await createParty(app, { filmId: +body.film || null, title: body.title, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, person: need() });
+      const r = await createParty(app, { filmId: +body.film || null, title: body.title, kind: body.kind, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, person: need() });
       return json({ ...(await state(app, me)), created: r.party.id, sent: r.sent !== false, existed: !!r.existed, near: r.near?.title });
     }
     if (path === 'move') { await moveParty(app, +body.party, { date: body.date, time: body.tbd ? TBD : body.time }, need()); return json(await state(app, me)); }
@@ -50,7 +50,7 @@ async function state(app, me) {
       const a = by.get(p.id) || [], l = local(p.starts, app.tz);
       return {
         id: p.id, title: p.title, starts: p.starts, ends: p.starts + duration(p), date: l.date, time: p.tbd ? null : l.time, tbd: !!p.tbd, note: p.note, off: p.status !== 'on',
-        film: filmOut(p.film), host: me ? p.hostname : null, edit: !!me && p.status === 'on' && p.starts > app.now && (!!me.admin || p.host === me.id),
+        film: filmOut(p.film), kind: p.kind, host: me ? p.hostname : null, edit: !!me && p.status === 'on' && p.starts > app.now && (!!me.admin || p.host === me.id),
         mine: me ? a.find((r) => r.person_id === me.id)?.answer || null : null,
         count: { yes: a.filter((r) => r.answer === 'yes').length, maybe: a.filter((r) => r.answer === 'maybe').length },
         names: me ? { yes: a.filter((r) => r.answer === 'yes').map((r) => r.name), maybe: a.filter((r) => r.answer === 'maybe').map((r) => r.name) } : null,

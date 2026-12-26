@@ -39,7 +39,7 @@ function discordForm(D) {
   const g = sel('Server', D.guilds.map((x) => [x.id, x.name]), c?.guild), box = el('div'); let ch, vo, pi;
   const fill = () => {
     const G = D.guilds.find((x) => x.id === g.x.value);
-    ch = sel('Canale degli annunci', G.text.map((x) => [x.id, '# ' + x.name]), c?.channel);
+    ch = sel('Canale degli annunci. Se scegli un forum, ogni serata diventa un post', G.text.map((x) => [x.id, (x.forum ? 'Forum: ' : '# ') + x.name]), c?.channel);
     vo = sel('Canale vocale dove guardate i film', [['', 'Nessuno in particolare'], ...G.voice.map((x) => [x.id, x.name])], c?.voice);
     pi = sel('Chi avvisare a ogni nuova serata e al mattino', [['everyone', 'Tutti (@everyone)'], ...G.roles.map((x) => [x.id, 'Solo il ruolo ' + x.name]), ['', 'Nessuna menzione: arriva il messaggio, spesso senza suono']], c ? c.ping : 'everyone');
     box.replaceChildren(ch.node, vo.node, pi.node);

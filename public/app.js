@@ -4,7 +4,7 @@ const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* resta in memoria */ } },
 };
-let token = store.get('wp_token') || '', S = null, month = null, day = null, picked = null, target = null;
+let token = store.get('wp_token') || '', S = null, month = null, picked = null, target = null;
 
 /** Crea elementi senza mai passare testo come HTML. */
 function el(tag, props = {}, ...kids) {
@@ -37,73 +37,116 @@ const D = (s) => new Date(s + 'T12:00:00Z');
 const fmt = (s, o) => new Intl.DateTimeFormat('it-IT', { timeZone: 'UTC', ...o }).format(D(s));
 const plus = (s, n) => new Date(D(s).getTime() + n * 864e5).toISOString().slice(0, 10);
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
-function dayName(d) {
-  if (d === S.today) return S.parties.some((p) => p.date === d && !p.off && p.time >= '18:00') ? 'Stasera' : 'Oggi';
-  return d === plus(S.today, 1) ? 'Domani' : cap(fmt(d, { weekday: 'long' }));
-}
-const live = (d) => S.parties.filter((p) => p.date === d);
+const dayText = (d) => (d === S.today ? 'Oggi, ' : d === plus(S.today, 1) ? 'Domani, ' : '') + fmt(d, { weekday: 'long', day: 'numeric', month: 'long' });
+const whenLine = (p) => {
+  const d = p.date === S.today && p.time >= '18:00' ? 'Stasera, ' + fmt(p.date, { weekday: 'long', day: 'numeric', month: 'long' }) : dayText(p.date);
+  return `${cap(d)}, ${p.tbd ? 'ora da decidere' : 'ore ' + p.time}`;
+};
+const nameOf = (p) => p.film?.title || p.title;
+const active = () => S.parties.filter((p) => !p.off);
+const coming = () => active().filter((p) => p.ends > S.now);
+const ANS = { yes: 'Ci sono', maybe: 'Forse', no: 'No' };
+let sel = null; // serata in primo piano
 
-// ---- Calendario ----
+// ---- Programma ----
 function draw() {
   if (!S) return;
   const b = $('banner');
   b.hidden = !!S.me;
   if (!S.me) b.textContent = 'Stai guardando il programma. Per rispondere, creare serate e scegliere film scrivi /calendario al bot su Discord o Telegram: ti dà il tuo link personale.';
   $('new').hidden = !S.me;
-  drawMonth(); drawNight();
+  if (!active().some((p) => p.id === sel)) sel = coming()[0]?.id ?? null;
+  drawHero(); drawRows(); drawMonth();
+}
+function select(id, scroll = true) {
+  sel = id; const p = S.parties.find((x) => x.id === id);
+  if (p) month = p.date.slice(0, 7);
+  draw();
+  if (scroll && $('hero').getBoundingClientRect().top < 0) $('hero').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+}
+/** Riduce il titolo quando è lungo, perché resti grande ma dentro il riquadro. */
+function sizeClass(t) {
+  const word = Math.max(...t.split(/\s+/).map((x) => x.length));
+  return t.length > 34 || word > 14 ? 'xs' : t.length > 20 || word > 11 ? 'sm' : t.length > 11 || word > 9 ? 'md' : '';
+}
+function drawHero() {
+  const box = $('hero'), p = S.parties.find((x) => x.id === sel);
+  if (!p) {
+    return box.replaceChildren(el('div', { class: 'info' }, el('h1', { class: 'sm' }, 'Nessuna serata in programma'),
+      el('p', { class: 'facts' }, S.me ? 'Scegli un film e avvisa il gruppo: bastano pochi secondi.' : 'Appena qualcuno ne crea una, la trovi qui.'),
+      S.me && el('button', { class: 'btn inv', onclick: () => openNew() }, 'Organizza una serata')));
+  }
+  const f = p.film, over = p.ends < S.now, t = nameOf(p), cast = [f?.actor1, f?.actor2].filter(Boolean).join(' e ');
+  const kind = { 'serie tv': 'Serie TV', anime: 'Anime', manga: 'Manga' }[p.kind];
+  const who = (n, names, one, many) => n > 0 && (names ? `${n === 1 ? one : many}: ${names.join(', ')}` : `${n} ${n === 1 ? one : many}`);
+  const line = [who(p.count.yes, p.names?.yes, 'Presente', 'Presenti'), who(p.count.maybe, p.names?.maybe, 'Forse', 'Forse')].filter(Boolean).join('. ');
+  box.replaceChildren(el('div', { class: 'info' },
+    el('p', { class: 'when' }, whenLine(p)), el('h1', { class: sizeClass(t) }, t),
+    f ? el('p', { class: 'facts' }, `${f.runtime ? f.runtime + ' minuti' : 'Durata non disponibile'}${f.year ? ', ' + f.year : ''}. Regia di ${f.director || 'n.d.'}.`, cast && el('br'), cast && `Con ${cast}`) : kind && el('p', { class: 'facts' }, kind),
+    p.note && el('p', { class: 'facts' }, p.note),
+    S.me && !over && el('div', { class: 'rsvp', role: 'group', 'aria-label': 'La tua risposta' }, Object.entries(ANS).map(([k, x]) =>
+      el('button', { 'aria-pressed': String(p.mine === k), onclick: () => act(() => api('rsvp', { party: p.id, answer: k })) }, x))),
+    el('p', { class: 'who' }, over ? 'Serata conclusa. ' : '', line || (over ? '' : 'Ancora nessuna risposta')),
+    p.host && el('p', { class: 'by' }, `Organizza ${p.host}`),
+    p.edit && el('p', { class: 'own' }, el('button', { class: 'link', onclick: () => openMove(p) }, p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta'), el('button', { class: 'link', onclick: () => openCancel(p) }, 'Annulla'))),
+  poster(f, 'w500'));
+}
+function drawRows() {
+  const list = coming().filter((p) => p.id !== sel);
+  $('rows').replaceChildren(...list.map((p) => {
+    const f = p.film, far = p.date.slice(0, 7) !== S.today.slice(0, 7), n = p.count.yes;
+    const facts = f ? [[f.runtime && f.runtime + ' minuti', f.year].filter(Boolean).join(', '), f.director, f.actor1 && `Con ${[f.actor1, f.actor2].filter(Boolean).join(' e ')}`].filter(Boolean).join('. ') : p.note || '';
+    return el('article', { class: 'row' },
+      el('p', { class: 'd' }, el('b', {}, String(+p.date.slice(8))), el('span', {}, fmt(p.date, { weekday: 'short' }) + (far ? ' ' + fmt(p.date, { month: 'short' }) : ''))),
+      poster(f, 'w185') || el('span', { class: 'nop', 'aria-hidden': 'true' }, nameOf(p)[0]),
+      el('div', { class: 'x' }, el('h2', {}, el('button', { onclick: () => select(p.id) }, nameOf(p))), el('p', {}, facts), el('p', { class: 'n' }, n ? `${n} ${n === 1 ? 'presente' : 'presenti'}` : 'Nessuna risposta')),
+      el('div', { class: 'y' }, el('p', { class: 't' + (p.tbd ? ' tbd' : '') }, p.tbd ? 'Ora da decidere' : p.time),
+        S.me && el('button', { class: 'ans' + (p.mine === 'yes' ? ' si' : ''), 'aria-label': `${nameOf(p)}: ${p.mine ? 'hai risposto ' + ANS[p.mine] + ', cambia' : 'rispondi'}`, onclick: () => { select(p.id); $('hero').querySelector('.rsvp button')?.focus({ preventScroll: true }); } }, p.mine ? ANS[p.mine] : 'Rispondi')));
+  }));
+  const off = S.parties.filter((p) => p.off), o = $('off');
+  o.hidden = !off.length;
+  o.firstElementChild.textContent = off.length === 1 ? '1 serata annullata' : `${off.length} serate annullate`;
+  o.lastElementChild.replaceChildren(...off.map((p) => el('p', {}, `${p.title}, ${dayText(p.date)}`)));
 }
 function drawMonth() {
   const first = month + '-01';
-  $('mname').textContent = fmt(first, { month: 'long', year: 'numeric' });
-  const lead = (D(first).getUTCDay() + 6) % 7, start = plus(first, -lead);
-  const len = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
-  const cells = [];
-  for (let i = 0; i < Math.ceil((lead + len) / 7) * 7; i++) {
-    const d = plus(start, i), out = d.slice(0, 7) !== month, ps = out ? [] : live(d).filter((p) => !p.off), p = ps[0];
-    cells.push(el('button', {
-      class: ['day', out && 'out', p && 'has', d < S.today && 'past', d === S.today && 'today'].filter(Boolean).join(' '),
-      tabindex: out ? -1 : null, 'aria-pressed': String(d === day),
-      'aria-label': fmt(d, { weekday: 'long', day: 'numeric', month: 'long' }) + (ps.length ? ': ' + ps.map((x) => `${x.title}, ${x.tbd ? 'ora da decidere' : 'ore ' + x.time}`).join('; ') : ''),
-      onclick: () => pickDay(d, true),
-    }, p && (poster(p.film, 'w185') || el('span', { class: 't' }, p.title)), el('span', { class: 'n' }, String(+d.slice(8))),
-    p && el('span', { class: 'h' }, (p.time || 'ora ?') + (ps.length > 1 ? ` +${ps.length - 1}` : ''))));
+  $('mname').textContent = cap(fmt(first, { month: 'long' })) + (month.slice(0, 4) !== S.today.slice(0, 4) ? ' ' + month.slice(0, 4) : '');
+  const lead = (D(first).getUTCDay() + 6) % 7, len = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
+  const cells = Array.from({ length: lead }, () => el('span'));
+  for (let i = 0; i < len; i++) {
+    const d = plus(first, i), ps = active().filter((p) => p.date === d), on = ps.some((p) => p.id === sel), can = S.me && d >= S.today;
+    const cls = ['day', ps.length && 'has', on && 'on', d < S.today && 'past', d === S.today && 'today'].filter(Boolean).join(' '), date = fmt(d, { weekday: 'long', day: 'numeric', month: 'long' });
+    if (!ps.length && !can) { cells.push(el('span', { class: cls }, String(i + 1))); continue; }
+    cells.push(el('button', { class: cls, 'aria-label': date + ': ' + (ps.length ? ps.map((x) => `${nameOf(x)}, ${x.tbd ? 'ora da decidere' : 'ore ' + x.time}`).join('; ') : 'organizza una serata'),
+      onclick: () => { if (!ps.length) return openNew(null, d); const at = ps.findIndex((p) => p.id === sel); select(ps[(at + 1) % ps.length].id); } }, String(i + 1), ps.length > 1 && el('small', {}, String(ps.length))));
   }
   $('grid').replaceChildren(...cells);
+  $('legend').textContent = S.me ? 'Tocca un giorno libero per organizzare una serata.' : 'I giorni colorati hanno una serata in programma.';
 }
-function pickDay(d, scroll) {
-  day = d; month = d.slice(0, 7); draw();
-  if (scroll && matchMedia('(max-width:900px)').matches) $('night').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
-}
-function drawNight() {
-  const ps = live(day), box = $('night'), date = fmt(day, { day: 'numeric', month: 'long' });
-  const head = el('h1', {}, el('small', {}, cap(fmt(day, { weekday: 'long' })) + ' ' + date), ps.length && ps[0].time ? `${dayName(day)} alle ${ps[0].time}` : ps.length ? `${dayName(day)}, ora da decidere` : dayName(day));
-  if (!ps.length) {
-    const can = S.me && day >= S.today, next = S.parties.find((p) => p.date > day && !p.off && p.starts > S.now);
-    return box.replaceChildren(head, el('div', { class: 'empty' },
-      el('p', {}, day < S.today ? 'Quella sera non c\'era nulla in programma.' : 'Nessuna serata in programma.'),
-      can && el('button', { class: 'btn main', onclick: () => openNew(null, day) }, 'Organizza una serata qui'), ' ',
-      next && el('button', { class: 'link', onclick: () => pickDay(next.date) }, `Vai alla prossima: ${next.title}`)));
-  }
-  box.replaceChildren(head, ...ps.map((p) => show(p, ps.length > 1)));
-}
-function show(p, many) {
-  const f = p.film, over = p.ends < S.now;
-  const row = (k, v) => v && [el('dt', {}, k), el('dd', {}, v)];
-  const line = (label, n, names) => n > 0 && el('p', { class: 'who' }, el('b', {}, `${label} (${n})`), names ? ' ' + names.join(', ') : '');
-  return el('article', { class: 'show' + (f?.poster ? '' : ' nop') + (p.off ? ' off' : '') }, poster(f, 'w342'), el('div', {},
-    many && el('p', { class: 'at' }, p.tbd ? 'Ora da decidere' : 'Ore ' + p.time), el('h2', {}, p.title), p.off && el('p', { class: 'at' }, 'Serata annullata'),
-    f && el('dl', { class: 'facts' }, row('Durata', f.runtime ? `${f.runtime} min` : 'n.d.'), row('Regia', f.director || 'n.d.'), row('Con', [f.actor1, f.actor2].filter(Boolean).join(', ') || 'n.d.'), row('Organizza', p.host)),
-    p.note && el('p', {}, p.note),
-    !p.off && !over && S.me && el('div', { class: 'rsvp', role: 'group', 'aria-label': 'La tua risposta' }, [['yes', 'Ci sono'], ['maybe', 'Forse'], ['no', 'No']].map(([k, t]) =>
-      el('button', { class: 'btn', 'aria-pressed': String(p.mine === k), onclick: () => act(() => api('rsvp', { party: p.id, answer: k })) }, t))),
-    !p.off && line('Presenti', p.count.yes, p.names?.yes), !p.off && line('Forse', p.count.maybe, p.names?.maybe),
-    p.edit && el('div', { class: 'own' }, el('button', { class: 'link', onclick: () => openMove(p) }, p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta'), el('button', { class: 'link', onclick: () => openCancel(p) }, 'Annulla'))));
+async function drawTop() {
+  try {
+    const { films } = await api('films?tab=gruppo'), l = films.slice(0, 3);
+    $('top3').hidden = !l.length;
+    $('top3').querySelector('ul').replaceChildren(...l.map((f) => el('li', {}, S.me ? el('button', { class: 'link', 'aria-label': `Organizza una serata con ${f.title}`, onclick: () => openNew(f) }, f.title) : el('span', {}, f.title), el('span', {}, f.n === 1 ? '1 persona' : `${f.n} persone`))));
+  } catch { /* il riquadro resta nascosto */ }
 }
 async function act(fn) { try { S = await fn(); draw(); } catch (e) { toast(e.message); } }
 
 function shift(n) { const d = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5) - 1 + n, 1)); month = d.toISOString().slice(0, 7); drawMonth(); }
 $('prev').onclick = () => shift(-1);
 $('next').onclick = () => shift(1);
+
+// ---- Tema: Notte di base, Giallo a scelta ----
+const SUN = 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10M12 1v3M12 20v3M1 12h3M20 12h3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M19.8 4.2l-2.1 2.1M6.3 17.7l-2.1 2.1', MOON = 'M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5Z';
+function paintTheme() {
+  const y = document.documentElement.dataset.tema === 'giallo';
+  $('tema').setAttribute('aria-label', y ? 'Passa al tema Notte' : 'Passa al tema Giallo');
+  $('tema').title = y ? 'Tema Notte' : 'Tema Giallo';
+  $('tema').innerHTML = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${y ? MOON : SUN}"/></svg>`;
+  document.querySelector('meta[name=theme-color]').content = y ? '#ffcf2e' : '#17134f';
+}
+$('tema').onclick = () => { const t = document.documentElement.dataset.tema === 'giallo' ? 'notte' : 'giallo'; document.documentElement.dataset.tema = t; store.set('wp_tema', t); paintTheme(); };
+paintTheme();
 
 // ---- Finestre ----
 for (const b of document.querySelectorAll('[data-close]')) b.onclick = () => b.closest('dialog').close();
@@ -120,7 +163,7 @@ function openNew(film, d) {
   if (!S?.me) return toast('Per creare una serata scrivi /calendario al bot e apri il tuo link personale.');
   err($('dnew')); choose(film || null); $('fq').value = ''; $('fnote').value = ''; $('ftitle').value = '';
   $('ftbd').checked = false; $('ftbd').onchange();
-  $('fdate').min = S.today; $('fdate').value = d && d >= S.today ? d : day >= S.today ? day : S.today;
+  $('fdate').min = S.today; $('fdate').value = d && d >= S.today ? d : S.today; $('fkind').value = 'film';
   $('dnew').showModal(); if (!film) findFilms();
 }
 function choose(f) { // film | null (da scegliere) | false (senza film)
@@ -144,17 +187,18 @@ async function findFilms() {
 $('fq').oninput = debounce(findFilms);
 $('fq').onkeydown = (e) => { if (e.key === 'Enter') e.preventDefault(); };
 $('free').onclick = () => choose(false);
+$('unfree').onclick = () => { choose(null); findFilms(); };
 $('new').onclick = () => openNew();
 submit($('fnew'), async () => {
   if (picked === null) throw new Error('Scegli un film dall\'elenco.');
   if (picked === false && !$('ftitle').value.trim()) throw new Error('Scrivi un titolo per la serata.');
-  S = await api('party', { film: picked?.id, title: $('ftitle').value, date: $('fdate').value, time: $('ftime').value, tbd: $('ftbd').checked, note: $('fnote').value });
-  location.hash = 'calendario'; pickDay($('fdate').value);
+  S = await api('party', { film: picked?.id, title: $('ftitle').value, kind: $('fkind').value, date: $('fdate').value, time: $('ftime').value, tbd: $('ftbd').checked, note: $('fnote').value });
+  location.hash = 'calendario'; select(S.created);
   toast(S.existed ? 'Questa serata era già in programma.' : !S.sent ? 'Serata creata, ma l\'annuncio non è partito.' : 'Serata creata: ho avvisato il gruppo.' + (S.near ? ` Quasi alla stessa ora c'è anche ${S.near}.` : ''));
 });
 function openMove(p) { target = p; err($('dmove')); $('mdate').min = S.today; $('mdate').value = p.date; $('mtime').value = p.time || '21:30'; $('mtbd').checked = false; $('mtbd').onchange(); $('dmovet').textContent = p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta la serata'; $('dmove').showModal(); }
 for (const k of ['f', 'm']) $(k + 'tbd').onchange = () => { $(k + 'time').disabled = $(k + 'tbd').checked; };
-submit($('fmove'), async () => { S = await api('move', { party: target.id, date: $('mdate').value, time: $('mtime').value, tbd: $('mtbd').checked }); pickDay($('mdate').value); toast('Fatto: ho avvisato il gruppo.'); });
+submit($('fmove'), async () => { S = await api('move', { party: target.id, date: $('mdate').value, time: $('mtime').value, tbd: $('mtbd').checked }); select(target.id); toast('Fatto: ho avvisato il gruppo.'); });
 function openCancel(p) { target = p; err($('dcancel')); $('cwhat').textContent = `${p.title}, ${fmt(p.date, { weekday: 'long', day: 'numeric', month: 'long' })}${p.tbd ? '' : ' alle ' + p.time}. Il gruppo riceverà un avviso.`; $('dcancel').showModal(); }
 submit($('fcancel'), async () => { S = await api('cancel', { party: target.id }); draw(); toast('Serata annullata: ho avvisato il gruppo.'); });
 
@@ -261,15 +305,17 @@ function route() {
   }
   const film = location.hash === '#film';
   $('film').hidden = !film; $('calendario').hidden = film;
-  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', (a.dataset.nav === 'film') === film);
+  for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', a.dataset.nav === (film ? 'film' : location.hash === '#mese' ? 'mese' : 'calendario'));
   if (film && S) loadFilms();
+  if (location.hash === '#mese') $('mese').scrollIntoView();
+  if (location.hash === '#calendario') scrollTo(0, 0);
 }
 async function start() {
   try { S = await api('state'); } catch (e) { $('banner').hidden = false; $('banner').textContent = e.message; return; }
   const id = +new URLSearchParams(location.search).get('serata');
   const p = S.parties.find((x) => x.id === id) || S.parties.find((x) => !x.off && x.ends > S.now);
-  day ||= p?.date || S.today; month ||= day.slice(0, 7);
-  draw(); route();
+  sel ??= p?.id ?? null; month ||= (p?.date || S.today).slice(0, 7);
+  draw(); route(); drawTop();
 }
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && S && !document.querySelector('dialog[open]')) { try { S = await api('state'); draw(); } catch { /* resta quanto già mostrato */ } } });

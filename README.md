@@ -60,6 +60,10 @@ Se il gruppo Telegram è numeroso, rendi il bot amministratore: riconosce i memb
 
 Se sapete il giorno ma non l'ora, scegliete "Ora da decidere". La serata compare nel calendario, il promemoria del mattino ricorda di fissare l'ora e, quando la fissate, il gruppo riceve l'avviso.
 
+## Forum delle proposte su Discord
+
+In `/setup`, come canale degli annunci puoi scegliere un forum. Ogni serata creata da sito, Discord o Telegram apre da sola un post con locandina, dettagli e pulsanti. L'etichetta è quella con lo stesso nome del tipo di serata: film, serie tv, anime, manga, altro. Promemoria, spostamenti e annullamenti arrivano dentro il post, e il titolo si aggiorna. Il bot non legge i post scritti a mano.
+
 ## Avvisi
 
 - Alla creazione, alle 10 del giorno stesso, circa 30 minuti prima, e a ogni spostamento o annullamento.
