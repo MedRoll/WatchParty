@@ -1,7 +1,7 @@
 import { UserError, html, md, cut, norm, plural } from './util.js';
 import { TBD, dayLong, dayShort, local, toUnix, validDate, validTime, whenText, addDays } from './time.js';
 import { SHOWS, exactShow, factLine, factRows, getFilm, isShow, partyName } from './films.js';
-import { tg, dc, hasTg, hasDc } from './net.js';
+import { tg, dc, hasTg, hasDc, dcAlerts } from './net.js';
 import { logError } from './db.js';
 import { nextOccurrence } from './series.js';
 
@@ -137,10 +137,11 @@ export async function sendTg(app, method, body) {
 }
 
 /** Esegue su entrambe le piattaforme: se una non risponde, l'altra va avanti. */
+/** Manda su entrambe le piattaforme; onDc può mancare quando su Discord non si scrive. */
 export async function both(app, where, { onDc, onTg }) {
-  const [d, t] = await Promise.allSettled([hasDc(app) ? onDc() : null, hasTg(app) ? onTg() : null]);
+  const [d, t] = await Promise.allSettled([hasDc(app) && onDc ? onDc() : null, hasTg(app) ? onTg() : null]);
   for (const x of [d, t]) if (x.status === 'rejected') await logError(app, where, x.reason);
-  const used = [hasDc(app) && d, hasTg(app) && t].filter(Boolean);
+  const used = [hasDc(app) && onDc && d, hasTg(app) && t].filter(Boolean);
   return { dc: d.value, tg: t.value, sent: !used.length || used.some((x) => x.status === 'fulfilled') };
 }
 
@@ -207,10 +208,12 @@ export async function sendTgWithWishers(app, p, wish) {
 /** @param {{next?:boolean, thread?:string}} o next: appuntamento successivo di una serie; thread: post del forum in cui continuare */
 export async function announce(app, p, { next, thread } = {}) {
   const c = dcCard(app, p), ping = next ? mentions(app, p, 'dc') : dcPing(app), wish = next ? { users: [], dc: '', tg: '' } : await wishers(app, p); // per le puntate dopo la prima basta chi segue
+  const loud = dcAlerts(app);
   const intro = p.options ? 'Quando lo guardiamo? Votate la data' : next ? 'Prossimo appuntamento' : 'Nuova serata';
   const res = await both(app, 'annuncio', {
     onDc: async () => {
-      const message = { ...c, content: `${ping.text}${intro}: **${md(p.title)}**${wish.dc}`, allowed_mentions: { ...ping.allow, users: [...new Set([...(ping.allow.users || []), ...wish.users])] } };
+      const message = loud ? { ...c, content: `${ping.text}${intro}: **${md(p.title)}**${wish.dc}`, allowed_mentions: { ...ping.allow, users: [...new Set([...(ping.allow.users || []), ...wish.users])] } }
+        : { ...c, content: `${intro}: **${md(p.title)}**`, allowed_mentions: { parse: [] } };
       if (thread) return { id: (await dc(app, 'POST', `/channels/${thread}/messages`, message)).id, chan: thread };
       if (app.cfg.dc_forum) return forumPost(app, p, message);
       return { id: (await dc(app, 'POST', `/channels/${app.cfg.dc_channel}/messages`, message)).id, chan: app.cfg.dc_channel };
@@ -224,7 +227,7 @@ export async function announce(app, p, { next, thread } = {}) {
 }
 
 /** L'evento Discord vuole un'ora precisa: con l'ora da decidere nasce solo quando viene fissata. */
-export const createEvent = (app, p) => (hasDc(app) ? dc(app, 'POST', `/guilds/${app.cfg.dc_guild}/scheduled-events`, eventBody(app, p)).catch((e) => logError(app, 'evento Discord', e)) : null);
+export const createEvent = (app, p) => (hasDc(app) && dcAlerts(app) ? dc(app, 'POST', `/guilds/${app.cfg.dc_guild}/scheduled-events`, eventBody(app, p)).catch((e) => logError(app, 'evento Discord', e)) : null);
 export const patchEvent = (app, p, body) => (hasDc(app) && p.dc_event ? dc(app, 'PATCH', `/guilds/${app.cfg.dc_guild}/scheduled-events/${p.dc_event}`, body).catch((e) => logError(app, 'evento Discord', e)) : null);
 
 const iso = (ts) => new Date(ts * 1000).toISOString();
@@ -248,14 +251,23 @@ export async function refreshCards(app, p, skip) {
   ]);
 }
 
+/** Pubblica la scheda dentro un post scritto a mano, dove il bot finora non aveva messo nulla. */
+export async function postCard(app, p) {
+  if (!hasDc(app) || p.dc_msg || !p.dc_chan) return;
+  try {
+    p.dc_msg = (await dc(app, 'POST', `/channels/${p.dc_chan}/messages`, { ...dcCard(app, p), allowed_mentions: { parse: [] } })).id;
+    await app.run(`UPDATE parties SET dc_msg=? WHERE id=?`, p.dc_msg, p.id);
+  } catch (e) { await logError(app, 'scheda nel post Discord', e); }
+}
+
 /** Avviso breve, agganciato alla scheda della serata. wish: chi aveva il titolo in lista, da menzionare. */
 export async function notify(app, p, where, textDc, textTg, all, wish) {
   const ping = all ? dcPing(app) : mentions(app, p, 'dc'), who = all ? { text: '' } : mentions(app, p, 'tg');
   return both(app, where, {
-    onDc: () => dc(app, 'POST', `/channels/${dcChan(app, p)}/messages`, {
+    onDc: dcAlerts(app) && (() => dc(app, 'POST', `/channels/${dcChan(app, p)}/messages`, {
       content: `${ping.text}${textDc}${wish?.dc || ''}`, allowed_mentions: wish?.users.length ? { ...ping.allow, users: [...new Set([...(ping.allow.users || []), ...wish.users])] } : ping.allow,
       ...(p.dc_msg ? { message_reference: { message_id: p.dc_msg, fail_if_not_exists: false } } : {}),
-    }),
+    })),
     onTg: () => sendTg(app, 'sendMessage', {
       text: textTg + (who.text ? `\n${who.text}` : '') + (wish?.tg ? `\n${wish.tg}` : ''), parse_mode: 'HTML', link_preview_options: { is_disabled: true },
       ...(p.tg_msg ? { reply_parameters: { message_id: p.tg_msg, allow_sending_without_reply: true } } : {}),

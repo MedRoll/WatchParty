@@ -102,7 +102,7 @@ Funziona anche al contrario. Ogni 5 minuti il bot guarda i post scritti a mano n
 
 - Legge giorno e ora dal titolo e dal testo del primo messaggio: "lunedì 28 dicembre", "29/12 alle 21:30", "domani ore 21". Se poi l'autore li corregge nel post, la serata si aggiorna.
 - Senza data, la proposta finisce in "Proposte senza data". Chi l'ha scritta, o un amministratore, la fissa dal sito o con `/sposta`.
-- Nei post nuovi il bot risponde con una scheda e i pulsanti. I post già presenti all'attivazione entrano nel sito senza messaggi.
+- Se hai attivato gli avvisi, nei post nuovi il bot risponde con una scheda e i pulsanti. Altrimenti la aggiunge solo quando si apre una votazione della data. I post già presenti all'attivazione entrano nel sito senza messaggi.
 - Al bot servono i permessi "Leggere la cronologia dei messaggi" e "Message Content Intent". Il secondo prova ad attivarlo da solo `/setup`, che avvisa se non ci riesce.
 
 
@@ -110,7 +110,13 @@ Funziona anche al contrario. Ogni 5 minuti il bot guarda i post scritti a mano n
 
 Cuori, spunte, pollici in su e simili sul post di una serata valgono come "Mi interessa". Il bot le rilegge a rotazione, di solito entro 10-20 minuti. Le risposte date con i pulsanti hanno la precedenza, e togliendo la reazione si toglie l'interesse. Le emoji personalizzate del server non contano.
 
+## Discord: solo post, oppure anche avvisi
+
+Di base su Discord il bot pubblica soltanto: un post per ogni serata, con scheda e pulsanti. Spostamenti, modifiche e annullamenti aggiornano la scheda e il titolo del post. Non manda menzioni, promemoria, richieste di voto e non crea eventi del server. I post scritti a mano entrano nel sito senza risposte del bot. In `/setup`, alla voce "Cosa fa il bot su Discord", si possono attivare gli avvisi. Telegram non cambia.
+
 ## Avvisi
+
+Su Telegram, e su Discord se li attivi:
 
 - Alla creazione, alle 10 del giorno stesso, circa 30 minuti prima, e a ogni spostamento o annullamento.
 - Alla creazione viene menzionato chi aveva quel film nella propria lista.

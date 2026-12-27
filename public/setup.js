@@ -40,14 +40,16 @@ function draw(d) {
 }
 function discordForm(D) {
   const c = D.chosen, sel = (label, opts, value) => { const x = el('select', {}, opts.map(([v, t]) => el('option', { value: v, selected: v === value }, t))); return { x, node: el('label', {}, label, x) }; };
-  const g = sel('Server', D.guilds.map((x) => [x.id, x.name]), c?.guild), box = el('div'); let ch, vo, pi;
+  const g = sel('Server', D.guilds.map((x) => [x.id, x.name]), c?.guild), box = el('div'); let ch, al, vo, pi;
   const fill = () => {
     const G = D.guilds.find((x) => x.id === g.x.value);
     ch = sel('Canale degli annunci. Se scegli un forum, ogni serata diventa un post', G.text.map((x) => [x.id, (x.forum ? 'Forum: ' : '# ') + x.name]), c?.channel);
+    al = sel('Cosa fa il bot su Discord', [['', 'Solo i post, senza avvisi'], ['1', 'Post, menzioni e promemoria']], c?.alerts ? '1' : '');
     vo = sel('Canale vocale dove guardate i film', [['', 'Nessuno in particolare'], ...G.voice.map((x) => [x.id, x.name])], c?.voice);
     pi = sel('Chi avvisare a ogni nuova serata e al mattino', [['everyone', 'Tutti (@everyone)'], ...G.roles.map((x) => [x.id, 'Solo il ruolo ' + x.name]), ['', 'Nessuna menzione: arriva il messaggio, spesso senza suono']], c ? c.ping : 'everyone');
-    box.replaceChildren(ch.node, vo.node, pi.node);
+    al.x.onchange = () => { vo.node.hidden = pi.node.hidden = !al.x.value; }; al.x.onchange();
+    box.replaceChildren(ch.node, al.node, vo.node, pi.node);
   };
   g.x.onchange = fill; fill();
-  return el('div', {}, c && ok('Canale collegato.'), g.node, box, el('button', { class: 'btn main', onclick: () => run({ action: 'discord', guild: g.x.value, channel: ch.x.value, voice: vo.x.value, ping: pi.x.value }, () => { $('toast').textContent = 'Discord salvato.'; setTimeout(() => { $('toast').textContent = ''; }, 4000); }) }, 'Salva'));
+  return el('div', {}, c && ok(c.alerts ? 'Canale collegato, con avvisi.' : 'Canale collegato: il bot pubblica solo i post.'), g.node, box, el('button', { class: 'btn main', onclick: () => run({ action: 'discord', guild: g.x.value, channel: ch.x.value, voice: vo.x.value, ping: pi.x.value, alerts: !!al.x.value }, () => { $('toast').textContent = 'Discord salvato.'; setTimeout(() => { $('toast').textContent = ''; }, 4000); }) }, 'Salva'));
 }

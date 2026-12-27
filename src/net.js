@@ -41,4 +41,6 @@ export async function dc(app, method, path, body, retry = true) {
 }
 
 export const hasTg = (app) => usable(app.env.TELEGRAM_TOKEN) && !!app.cfg.tg_chat;
+/** Di base su Discord si pubblicano solo i post: niente menzioni, promemoria, eventi o altri messaggi. Si cambia da /setup. */
+export const dcAlerts = (app) => app.cfg.dc_alerts === '1';
 export const hasDc = (app) => usable(app.env.DISCORD_TOKEN) && !!app.cfg.dc_channel;

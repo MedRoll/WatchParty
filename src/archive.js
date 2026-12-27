@@ -2,7 +2,7 @@
 import { UserError, html, md, plural } from './util.js';
 import { local, toUnix } from './time.js';
 import { SELECT, both, dcPing, duration, loadParty, mentions, minutes, sendTg, shape } from './parties.js';
-import { dc } from './net.js';
+import { dc, dcAlerts } from './net.js';
 import { isShow } from './films.js';
 
 const num = (n) => n.toFixed(1).replace('.', ',').replace(',0', '');
@@ -45,7 +45,7 @@ export async function askRatings(app) {
   const p = await loadParty(app, r.id), a = await rateDc(app, p), b = await rateTg(app, p);
   const who = p.people.some((x) => x.answer !== 'no' && x.dc) ? mentions(app, p, 'dc') : { ...dcPing(app), text: '', allow: { parse: [] } }, tgWho = mentions(app, p, 'tg').text;
   const res = await both(app, 'richiesta di voto', {
-    onDc: () => dc(app, 'POST', `/channels/${p.dc_chan || app.cfg.dc_channel}/messages`, { ...a, content: who.text + a.content, allowed_mentions: who.allow }),
+    onDc: dcAlerts(app) && (() => dc(app, 'POST', `/channels/${p.dc_chan || app.cfg.dc_channel}/messages`, { ...a, content: who.text + a.content, allowed_mentions: who.allow })),
     onTg: () => sendTg(app, 'sendMessage', { ...b, text: b.text + (tgWho ? `\n${tgWho}` : '') }),
   });
   if (!res.sent) await app.run(`UPDATE parties SET r_vote=0 WHERE id=?`, r.id);

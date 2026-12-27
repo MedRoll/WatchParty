@@ -82,7 +82,7 @@ async function installDiscord(app) {
   return {
     ok: true, bot: a.name, endpointError: endpoint, endpoint: `${app.base}/discord`, guilds: out,
     invite: `https://discord.com/oauth2/authorize?client_id=${a.id}&scope=bot+applications.commands&permissions=${PERMS}`,
-    chosen: c.dc_channel ? { guild: c.dc_guild, channel: c.dc_channel, voice: c.dc_voice || '', ping: c.dc_ping || '' } : null,
+    chosen: c.dc_channel ? { guild: c.dc_guild, channel: c.dc_channel, voice: c.dc_voice || '', ping: c.dc_ping || '', alerts: c.dc_alerts === '1' } : null,
     forum: c.dc_forum ? { reads, last: c.dc_sync ? JSON.parse(c.dc_sync) : null, posts: (await app.one(`SELECT COUNT(party_id) n FROM posts`)).n } : null,
   };
 }
@@ -92,7 +92,7 @@ async function saveDiscord(app, b) {
   if (!id(b.guild) || !id(b.channel)) throw new UserError('Scegli il server e il canale degli annunci.');
   const channel = await dc(app, 'GET', `/channels/${b.channel}`);
   await dc(app, 'PUT', `/applications/${app.cfg.dc_app}/guilds/${b.guild}/commands`, COMMANDS);
-  await setCfg(app, { dc_guild: b.guild, dc_channel: b.channel, dc_forum: channel.type === 15 ? '1' : '', dc_voice: id(b.voice) ? b.voice : '', dc_ping: b.ping === 'everyone' || id(b.ping) ? b.ping : '' });
+  await setCfg(app, { dc_guild: b.guild, dc_channel: b.channel, dc_forum: channel.type === 15 ? '1' : '', dc_alerts: b.alerts ? '1' : '', dc_voice: id(b.voice) ? b.voice : '', dc_ping: b.ping === 'everyone' || id(b.ping) ? b.ping : '' });
 }
 
 async function sendTest(app) {

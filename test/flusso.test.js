@@ -323,7 +323,7 @@ test('dal forum al sito: post vecchi in silenzio, post nuovi con scheda, date ri
 });
 
 const NOW = () => Math.floor(Date.now() / 1000);
-const w2do = (channel, fn) => async () => { const w2 = await makeWorld(); try { await w2.setup(channel); await fn(w2); } finally { await w2.mf.dispose(); } };
+const w2do = (channel, fn, alerts = true) => async () => { const w2 = await makeWorld(); try { await w2.setup(channel, alerts); await fn(w2); } finally { await w2.mf.dispose(); } };
 const row1 = (w2, sql) => w2.db.prepare(sql).first();
 
 test('chi aveva il film in lista viene avvisato per nome, chi organizza no', w2do('80000', async (w2) => {
@@ -638,3 +638,42 @@ test('modificare serie, proposte e dai bot', w2do('80000', async (w2) => {
   s = await w2.api('poll', t, { film: 348, options: [{ date: day(4), time: '21:00' }, { date: day(5), time: '21:00' }], hours: 24 });
   c = await w2.since(async () => { s = await w2.api('edit', t, { party: s.created, film: 679, note: 'Versione lunga' }); }); const i = s.ideas[0]; assert.deepEqual([i.film.id, i.note, i.poll.options.length, i.idea], [679, 'Versione lunga', 2, true]); assert.ok(c.some((x) => /Proposta cambiata: ora è <b>Aliens/.test(x.body?.text || '')));
 }));
+
+test('Discord senza avvisi: solo i post nel forum, Telegram continua ad avvisare', w2do('82000', async (w2) => {
+  const st = await (await w2.post('/api/setup', { key: 'chiave-di-prova' })).json(); assert.equal(st.discord.chosen.alerts, false);
+  await w2.cmd(10, 'calendario'); await w2.cmd(20, 'calendario'); const t = await w2.token('dc', 10), other = await w2.token('dc', 20);
+  await w2.api('wish', other, { film: 348, on: true });
+  // scritture del bot su Discord, escluse le risposte private ai comandi
+  const writes = (c) => c.filter((x) => x.host === 'discord.com' && x.body && !/webhooks|applications/.test(x.path)).map((x) => x.path.replace(/^\/api\/v\d+/, ''));
+  const run = async (f) => { let r; const c = await w2.since(async () => { r = await f(); }); return [c, r]; };
+
+  let [c, s] = await run(() => w2.api('party', t, { film: 348, date: day(2), time: '21:00' })); const id = s.created;
+  assert.deepEqual(writes(c), ['/channels/82000/threads']);
+  const m = last(c, '/channels/82000/threads').body.message; assert.deepEqual(m.allowed_mentions, { parse: [] }); assert.doesNotMatch(m.content, /@|Volevate/); assert.ok(m.embeds.length && m.components.length, 'scheda e pulsanti ci sono');
+  assert.ok(last(c, 'sendPhoto'));
+  const post = (await row1(w2, 'SELECT dc_chan FROM parties WHERE id=' + id)).dc_chan, onlyCard = (list) => list.length > 0 && list.every((x) => x === `/channels/${post}` || x === `/channels/${post}/messages/${post}`);
+  await w2.api('rsvp', other, { party: id, answer: 'yes' });
+  // spostamento e modifica: si aggiornano scheda e titolo del post, nessun messaggio nuovo
+  [c] = await run(() => w2.api('move', t, { party: id, date: day(3), time: '21:00' })); assert.ok(onlyCard(writes(c)), writes(c).join()); assert.match(last(c, 'sendMessage').body.text, /spostata/);
+  [c] = await run(() => w2.api('edit', t, { party: id, film: 679 })); assert.ok(onlyCard(writes(c)), writes(c).join());
+  // promemoria e richiesta di voto: solo Telegram
+  await w2.reset(id, `starts=${NOW() + 25 * 60}, r_30=0`); [c] = await run(() => w2.tick()); assert.deepEqual(writes(c), []); assert.match(last(c, 'sendMessage').body.text, /Si comincia tra/);
+  [c] = await run(() => w2.tick()); assert.ok(!last(c, 'sendMessage'), 'un solo promemoria');
+  // annullamento: la scheda e il titolo lo dicono
+  await w2.reset(id, `starts=${NOW() + 5 * 3600}`); [c] = await run(() => w2.api('cancel', t, { party: id })); assert.ok(onlyCard(writes(c)), writes(c).join()); assert.ok(c.some((x) => /^ANNULLATA/.test(x.body?.name || '')));
+  // serie: la puntata successiva continua nello stesso post, senza menzioni
+  s = await w2.api('party', t, { film: -73223, date: day(1), time: '21:00', rep: { days: 7, ep: 1, n: 1 } }); await w2.reset(s.created, `starts=${NOW() - 5 * 3600}, r_vote=1`); [c] = await run(() => w2.tick());
+  const nx = c.filter((x) => /\/messages$/.test(x.path) && x.host === 'discord.com' && x.body); assert.equal(nx.length, 1); assert.match(nx[0].body.content, /^Prossimo appuntamento/); assert.deepEqual(nx[0].body.allowed_mentions, { parse: [] });
+}, false));
+
+test('Discord senza avvisi: i post scritti a mano entrano in silenzio, ma si possono votare', async () => {
+  const w2 = await makeWorld();
+  try {
+    await w2.setup('82000', false); await w2.tick();
+    await new Promise((r) => setTimeout(r, 1100)); w2.addPost('Matrix', 'Lo guardiamo?', '1', { ago: 0 });
+    const c = await w2.since(() => w2.tick()); assert.equal(c.filter((x) => x.host === 'discord.com' && x.body && /\/messages$/.test(x.path)).length, 0); assert.ok(last(c, 'sendMessage') || last(c, 'sendPhoto'));
+    const t = await w2.token('dc', 50), idea = (await w2.api('state', t)).ideas[0]; assert.equal(idea.film.id, 603);
+    const v = await w2.since(() => w2.api('poll', t, { party: idea.id, options: [{ date: day(4), time: '21:00' }, { date: day(5), time: '21:00' }], hours: 24 }));
+    const cards = v.filter((x) => x.host === 'discord.com' && x.body && /\/messages$/.test(x.path)); assert.equal(cards.length, 1); assert.ok(cards[0].body.components.length); assert.deepEqual(cards[0].body.allowed_mentions, { parse: [] });
+  } finally { await w2.mf.dispose(); }
+});

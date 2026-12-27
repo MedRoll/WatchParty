@@ -105,9 +105,9 @@ export async function makeWorld({ vars = {} } = {}) {
     }, wait, base,
     since(fn) { const n = calls.length; return fn().then(wait).then(() => calls.slice(n)); },
     post: (path, body, headers = {}) => mf.dispatchFetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) }),
-    async setup(channel = '80000') {
+    async setup(channel = '80000', alerts = true) {
       await world.post('/api/setup', { key: 'chiave-di-prova' });
-      await world.post('/api/setup', { key: 'chiave-di-prova', action: 'discord', guild: '70000', channel, voice: '81000', ping: 'everyone' });
+      await world.post('/api/setup', { key: 'chiave-di-prova', action: 'discord', guild: '70000', channel, voice: '81000', ping: 'everyone', alerts });
       const code = (await db.prepare(`SELECT v FROM kv WHERE k='tg_code'`).first()).v;
       await world.tgMsg(1, `/start@provabot ${code}`);
     },

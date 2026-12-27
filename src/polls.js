@@ -1,7 +1,7 @@
 // Votazione della data (facoltativa): ognuno sceglie tutti i giorni in cui può, vince il più votato.
 import { UserError, cut, html, md, plural } from './util.js';
 import { TBD, local, parseWhen } from './time.js';
-import { announce, isIdea, loadParty, mayEdit, moveParty, notify, pickWork, refreshCards, startTime } from './parties.js';
+import { announce, isIdea, loadParty, mayEdit, moveParty, notify, pickWork, postCard, refreshCards, startTime } from './parties.js';
 
 const HOURS = [6, 12, 24, 48, 72, 168];
 
@@ -45,6 +45,7 @@ export async function openPoll(app, { partyId, filmId, title, kind, note, option
   const party = await loadParty(app, id);
   if (old && (old.dc_msg || old.tg_msg)) {
     await refreshCards(app, party);
+    await postCard(app, party); // per votare da Discord servono i pulsanti
     await notify(app, party, 'votazione', `Votate la data di **${md(party.title)}** sulla scheda qui sopra.`, `🗳 Votate la data di <b>${html(party.title)}</b> sulla scheda qui sopra.`, true);
     return { party, sent: true };
   }

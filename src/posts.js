@@ -4,7 +4,7 @@ import { TBD, findWhen, parseWhen } from './time.js';
 import { logError, peopleFor, personFor, setCfg } from './db.js';
 import { exactFilm, exactShow, filmName, getFilm, isShow } from './films.js';
 import { both, createEvent, dcCard, isIdea, loadParty, moveParty, refreshCards, sendTgWithWishers, startTime, wishers } from './parties.js';
-import { dc, hasDc } from './net.js';
+import { dc, dcAlerts, hasDc } from './net.js';
 
 /** Solo cose da guardare insieme: i post di manga, "altro" o senza etichetta restano nel forum. */
 const WATCH = ['film', 'serie tv', 'anime'];
@@ -87,8 +87,8 @@ async function addPost(app, t, kind) {
   if (!silent) {
     const wish = await wishers(app, p);
     sent = await both(app, 'proposta dal forum', {
-      onDc: () => dc(app, 'POST', `/channels/${t.id}/messages`, { ...dcCard(app, p), allowed_mentions: { parse: [], users: wish.users },
-        content: (date ? 'Aggiunta al calendario del sito.' : "Aggiunta alle proposte del sito. Quando decidi il giorno usa /sposta, scrivilo nel primo messaggio, oppure fallo votare dal sito.") + wish.dc }),
+      onDc: dcAlerts(app) && (() => dc(app, 'POST', `/channels/${t.id}/messages`, { ...dcCard(app, p), allowed_mentions: { parse: [], users: wish.users },
+        content: (date ? 'Aggiunta al calendario del sito.' : "Aggiunta alle proposte del sito. Quando decidi il giorno usa /sposta, scrivilo nel primo messaggio, oppure fallo votare dal sito.") + wish.dc })),
       onTg: () => sendTgWithWishers(app, p, wish),
     });
   }
