@@ -112,7 +112,7 @@ test('catalogo senza duplicati, con tutti i campi, da Discord e Telegram', async
   await w.cmd(10, 'aggiungi', { film: 'id:348' }); await w.tgMsg(2, 'https://letterboxd.com/film/alien/', true);
   await w.tgMsg(2, '/aggiungi https://letterboxd.com/mario/film/parasite-2019/'); await w.tgMsg(2, 'https://www.imdb.com/title/tt0078748/', true);
   const r = await w.cmd(11, 'film'), d = r.data.embeds[0].description;
-  assert.match(d, /\*\*Alien \(1979\)\*\*, 2 interessati\n117 min, regia di Ridley Scott, con Sigourney Weaver, Tom Skerritt/);
+  assert.match(d, /\*\*Alien \(1979\)\*\*\n117 min, regia di Ridley Scott, con Sigourney Weaver, Tom Skerritt\nInteressa a [^\n,]+, [^\n,]+/);
   assert.match(d, /Parasite \(2019\)/); assert.equal(d.match(/Alien \(1979\)/g).length, 1);
   const c = await w.since(() => w.tgMsg(3, '/film bong'));
   assert.match(last(c, 'sendMessage').body.text, /1\. <b>Parasite/);
@@ -677,3 +677,14 @@ test('Discord senza avvisi: i post scritti a mano entrano in silenzio, ma si pos
     const cards = v.filter((x) => x.host === 'discord.com' && x.body && /\/messages$/.test(x.path)); assert.equal(cards.length, 1); assert.ok(cards[0].body.components.length); assert.deepEqual(cards[0].body.allowed_mentions, { parse: [] });
   } finally { await w2.mf.dispose(); }
 });
+
+test('chi è interessato: nomi per chi è collegato, solo il numero per gli ospiti', w2do('82000', async (w2) => {
+  await w2.cmd(10, 'calendario'); await w2.cmd(20, 'calendario'); const a = await w2.token('dc', 10), b = await w2.token('dc', 20);
+  const na = (await w2.api('state', a)).me.name, nb = (await w2.api('state', b)).me.name, both = [na, nb].sort((x, y) => x.localeCompare(y, 'it'));
+  assert.deepEqual((await w2.api('wish', a, { film: 348, on: true })).film.names, [na]);
+  assert.deepEqual((await w2.api('wish', b, { film: 348, on: true })).film.names, both);
+  const pick = (r) => { const f = r.films.find((x) => x.id === 348); return [f.n, f.names]; };
+  for (const q of ['films?tab=gruppo', 'films?tab=cerca&q=alien']) { assert.deepEqual(pick(await w2.api(q, a)), [2, both], q); assert.deepEqual(pick(await w2.api(q, '')), [2, null], q); }
+  const d = await w2.cmd(10, 'film'); assert.ok(d.data.embeds[0].description.includes('Interessa a '));
+  assert.deepEqual((await w2.api('wish', b, { film: 348, on: false })).film.names, [na]);
+}));

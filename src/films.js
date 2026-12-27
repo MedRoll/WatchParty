@@ -1,4 +1,4 @@
-import { UserError, norm, plural } from './util.js';
+import { cut, UserError, norm, plural } from './util.js';
 import { readLink, slugQueries } from './letterboxd.js';
 
 async function tmdb(app, path, params = {}, timeout = 8000) {
@@ -173,14 +173,29 @@ export async function resolveFilm(app, text) {
   return { options: list.slice(0, 6) };
 }
 
+/** Chi vuole vedere ciascun titolo, in ordine alfabetico: id del film -> nomi. */
+export async function wishers(app, ids) {
+  if (!ids.length) return new Map();
+  const rows = await app.all(`SELECT w.film_id id, p.name FROM wishes w JOIN people p ON p.id=w.person_id WHERE w.film_id IN (SELECT value FROM json_each(?))`, JSON.stringify(ids));
+  const by = new Map();
+  for (const r of rows.sort((a, b) => a.name.localeCompare(b.name, 'it'))) by.set(r.id, [...(by.get(r.id) || []), r.name]);
+  return by;
+}
+/** "Interessa a Anna, Marco": nei messaggi dei bot, che hanno un limite di lunghezza, oltre otto nomi si riassume. */
+export function whoLine(names, e = (x) => x, max = 8) {
+  if (!names.length) return 'Non interessa ancora a nessuno';
+  const rest = names.length - max;
+  return `Interessa a ${names.slice(0, max).map((x) => e(cut(x, 32))).join(', ')}${rest > 0 ? ` e ${rest === 1 ? 'un\'altra persona' : `altre ${rest} persone`}` : ''}`;
+}
+
 export async function setWish(app, person, filmId, on) {
   const film = await getFilm(app, filmId);
   const has = await app.one(`SELECT 1 x FROM wishes WHERE film_id=? AND person_id=?`, filmId, person.id);
   const want = on ?? !has;
   if (want && !has) await app.run(`INSERT OR IGNORE INTO wishes(film_id,person_id) VALUES(?,?)`, filmId, person.id);
   if (!want && has) await app.run(`DELETE FROM wishes WHERE film_id=? AND person_id=?`, filmId, person.id);
-  const { n } = await app.one(`SELECT COUNT(*) n FROM wishes WHERE film_id=?`, filmId);
-  return { film, on: want, n };
+  const names = (await wishers(app, [filmId])).get(filmId) || [];
+  return { film, on: want, n: names.length, names };
 }
 
 /** Catalogo condiviso: ogni film una volta, dal più richiesto. */
@@ -190,7 +205,8 @@ export async function catalog(app, { q = '', page = 0, size = 10, person = 0, mi
     FROM wishes w JOIN films f ON f.id=w.film_id
     WHERE (f.title LIKE ?2 ESCAPE '\\' OR f.original LIKE ?2 ESCAPE '\\' OR f.director LIKE ?2 ESCAPE '\\' OR f.actor1 LIKE ?2 ESCAPE '\\' OR f.actor2 LIKE ?2 ESCAPE '\\') AND (?5='' OR f.kind=?5)
     GROUP BY f.id ${mine ? 'HAVING mine=1' : ''} ORDER BY n DESC, f.title LIMIT ?3 OFFSET ?4`, person, like, size, page * size, kind);
-  return { rows, total: rows[0]?.total || 0 };
+  const who = await wishers(app, rows.map((f) => f.id));
+  return { rows: rows.map((f) => ({ ...f, names: who.get(f.id) || [] })), total: rows[0]?.total || 0 };
 }
 
 /** Nome completo, per scegliere senza confondere un film con una serie: "Fargo (2014, serie TV)" */

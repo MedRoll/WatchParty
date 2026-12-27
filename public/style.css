@@ -84,7 +84,7 @@ button.day:hover{box-shadow:inset 0 0 0 2px var(--on-panel)}
 .legend{margin:16px 0;font-size:16px}
 .top3{margin-top:24px;padding-top:18px;border-top:3px solid currentColor}
 .top3 h2{margin-bottom:8px}
-.top3 li{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:44px}.top3 li span:last-child{white-space:nowrap}
+.top3 li{padding:4px 0 10px}.top3 li b,.top3 li span{display:block;overflow-wrap:anywhere}.top3 li .link{min-height:36px;text-align:left}
 
 .tools{display:flex;gap:12px;flex-wrap:wrap;align-items:center;margin-bottom:14px}
 .tabs{display:flex}
@@ -105,7 +105,7 @@ input::placeholder{color:var(--soft);opacity:1}
 .film[aria-pressed=true] .p{outline:4px solid var(--act)}
 .film[aria-pressed=true] .w{background:var(--act);color:var(--on-act)}
 .film b{font-size:23px;line-height:1;font-weight:900;font-stretch:75%;color:var(--title);margin-bottom:4px}
-.film .d{font-size:15.5px;line-height:1.35}.film .c{font-size:15.5px;font-weight:800}
+.film .d{font-size:15.5px;line-height:1.35}.film .c{font-size:15.5px;line-height:1.3;font-weight:800;margin-top:4px;overflow-wrap:anywhere}
 .more{display:flex;margin:34px auto 0}
 
 dialog{width:min(580px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;padding:26px;border:4px solid var(--text);background:var(--bg);color:var(--text)}

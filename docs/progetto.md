@@ -6,7 +6,7 @@
 - Discord e Telegram insieme; ne basta uno per persona. Chiunque nel gruppo crea serate; modifica e annullamento a chi l'ha creata e agli amministratori.
 - Avvisi: alla creazione, la mattina stessa (ore 10), circa 30 minuti prima, a ogni spostamento o annullamento.
 - Calendario online consultabile e abbonabile (Google, iPhone).
-- Catalogo unico per film, serie TV e anime, senza duplicati e con filtro per tipo. Per film: titolo, anno, durata in minuti, regista, attore 1, attore 2, numero di interessati. Per serie e anime: stagioni, episodi, minuti a episodio, chi l'ha creata, due attori.
+- Catalogo unico per film, serie TV e anime, senza duplicati e con filtro per tipo. Per film: titolo, anno, durata in minuti, regista, attore 1, attore 2, nomi di chi è interessato (agli ospiti non collegati solo il numero). Per serie e anime: stagioni, episodi, minuti a episodio, chi l'ha creata, due attori.
 - Serie e anime hanno in tabella il numero TMDB negativo, perché TMDB numera film e serie separatamente.
 - Nessuna password Letterboxd e nessun download obbligatorio: nickname una volta, scelta dei film con un tocco, rimozione automatica dei film segnati nel diario (feed RSS pubblico).
 - Ora da decidere: il giorno si fissa subito, l'ora dopo, con avviso al gruppo.

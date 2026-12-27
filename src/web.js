@@ -1,14 +1,15 @@
 import { UserError, json, cut } from './util.js';
 import { TBD, addDays, local } from './time.js';
 import { personByToken, logError } from './db.js';
-import { catalog, factLine, fillDetails, filmFacts, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish } from './films.js';
+import { catalog, factLine, fillDetails, filmFacts, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish, wishers } from './films.js';
 import { openPoll, closePoll, vote } from './polls.js';
 import { archive, rate } from './archive.js';
 import { checkLogin, openLogin } from './login.js';
 import { editParty } from './edit.js';
 import { answer, between, cancelParty, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards, rhythm } from './parties.js';
 
-const filmOut = (f) => f && { id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0, kind: f.kind || 'film', seasons: f.seasons, episodes: f.episodes, over: !!f.over };
+/** I nomi di chi è interessato li vede solo chi ha collegato il dispositivo; gli ospiti vedono il numero. */
+const filmOut = (f, me) => f && { names: me && f.names ? f.names : null, id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0, kind: f.kind || 'film', seasons: f.seasons, episodes: f.episodes, over: !!f.over };
 
 export async function handleApi(app, req, url) {
   try {
@@ -24,7 +25,7 @@ export async function handleApi(app, req, url) {
     if (req.method !== 'POST') return json({ error: 'Pagina non trovata.' }, 404);
     if (path === 'login') return json(await openLogin(app));
     if (path === 'login/check') return json(await checkLogin(app, body.secret));
-    if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, n: r.n, mine: r.on, ready: 1 }) }); }
+    if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, names: r.names, n: r.n, mine: r.on, ready: 1 }, me) }); }
     if (path === 'rsvp') { const p = await answer(app, +body.party, need(), body.answer); app.wait(refreshCards(app, p)); return json(await state(app, me)); }
     if (path === 'party') {
       const r = await createParty(app, { filmId: +body.film || null, title: body.title, kind: body.kind, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, person: need(), rep: body.rep });
@@ -95,14 +96,15 @@ async function films(app, me, sp) {
   if (tab === 'gruppo' || tab === 'miei') {
     if (tab === 'miei' && !me) return { films: [], total: 0, more: false };
     const { rows, total } = await catalog(app, { q, page, size: 40, person: me?.id || 0, mine: tab === 'miei', kind });
-    return { films: rows.map(filmOut), total, more: (page + 1) * 40 < total };
+    return { films: rows.map((f) => filmOut(f, me)), total, more: (page + 1) * 40 < total };
   }
   const { list, more } = q ? { list: await searchAll(app, q, { kind }), more: false } : await popular(app, page + 1, kind);
   const js = JSON.stringify(list.map((f) => f.id));
   const known = await app.all(`SELECT f.*, (SELECT COUNT(*) FROM wishes WHERE film_id=f.id) n, EXISTS(SELECT 1 FROM wishes WHERE film_id=f.id AND person_id=?) mine
     FROM films f WHERE f.id IN (SELECT value FROM json_each(?))`, me?.id || 0, js);
-  const map = new Map(known.map((k) => [k.id, k]));
-  return { films: list.map((f) => filmOut(map.get(f.id) || { ...f, n: 0, ready: 0 })), more };
+  const who = me ? await wishers(app, known.map((k) => k.id)) : new Map();
+  const map = new Map(known.map((k) => [k.id, { ...k, names: who.get(k.id) || [] }]));
+  return { films: list.map((f) => filmOut(map.get(f.id) || { ...f, n: 0, ready: 0 }, me)), more };
 }
 
 // ---- Calendario abbonabile ----

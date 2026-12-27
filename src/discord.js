@@ -1,7 +1,7 @@
 import { UserError, json, md, cut, plural } from './util.js';
 import { TBD, dayLong, parseWhen, validTime } from './time.js';
 import { personFor, setNickname, logError } from './db.js';
-import { SHOWS, catalog, factLine, filmName, isShow, resolveFilm, searchAll, searchShows, setWish } from './films.js';
+import { SHOWS, catalog, factLine, filmName, isShow, resolveFilm, searchAll, searchShows, setWish, whoLine } from './films.js';
 import { checkNick, cleanNick, syncDiary } from './letterboxd.js';
 import { answer, cancelParty, createParty, dayChoices, dcCard, editable, loadParty, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
 import { dc } from './net.js';
@@ -167,7 +167,7 @@ async function command(app, i, person) {
     case 'film': return { type: 4, data: await filmPage(app, 0, (o.cerca || '').slice(0, 60)) };
     case 'aggiungi': return later(app, i, async () => {
       const r = await setWish(app, person, await oneFilm(app, o.film), true);
-      return { content: `Aggiunto: **${md(filmName(r.film))}**\n${factLine(r.film, md)}.\nLo ${r.n === 1 ? 'vuoi vedere solo tu, per ora' : `volete vedere in ${r.n}`}.` };
+      return { content: `Aggiunto: **${md(filmName(r.film))}**\n${factLine(r.film, md)}.\n${r.n === 1 ? 'Per ora lo vuoi vedere solo tu' : whoLine(r.names, md)}.` };
     });
     case 'scegli': return say('Questo link è personale: non condividerlo.', linkBtn('Scegli cosa vedere', `${app.base}/#film=${person.token}`));
     case 'calendario': return say('Questo link è personale: con il tuo rispondi alle serate e ne crei di nuove.', linkBtn('Apri il calendario', `${app.base}/#io=${person.token}`));
@@ -241,7 +241,7 @@ async function filmPage(app, page, q) {
     embeds: [{
       title: q ? cut(`Ricerca: ${q}`, 200) : 'Cosa vogliamo vedere', color: 0xff9eb5,
       description: rows.map((f) => {
-        return `**${md(filmName(f))}**, ${plural(f.n, 'interessato', 'interessati')}\n${factLine(f, md)}`;
+        return `**${md(filmName(f))}**\n${factLine(f, md)}\n${whoLine(f.names, md)}`;
       }).join('\n\n').slice(0, 4000),
       footer: { text: `Pagina ${page + 1} di ${pages}, ${plural(total, 'titolo', 'titoli')}. Dati: TMDB` },
     }],
@@ -272,7 +272,7 @@ async function component(app, i, person) {
   if (kind === 'p') return { type: 7, data: await filmPage(app, Math.max(0, +a), rest.join(':')) };
   if (kind === 'w') {
     const r = await setWish(app, person, +i.data.values[0]);
-    return say(r.on ? `**${md(filmName(r.film))}** è nella tua lista. Interessati: ${r.n}.` : `**${md(filmName(r.film))}** tolto dalla tua lista.`);
+    return say(r.on ? `**${md(filmName(r.film))}** è nella tua lista. ${whoLine(r.names, md)}.` : `**${md(filmName(r.film))}** tolto dalla tua lista.`);
   }
   throw new UserError('Pulsante non più valido.');
 }

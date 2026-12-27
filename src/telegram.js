@@ -1,7 +1,7 @@
-import { UserError, html, cut, plural, safeEqual } from './util.js';
+import { UserError, html, cut, safeEqual } from './util.js';
 import { TBD, dayShort, local, parseWhen, validDate } from './time.js';
 import { personFor, logError, setCfg } from './db.js';
-import { catalog, factLine, filmName, getFilm, resolveFilm, setWish } from './films.js';
+import { catalog, factLine, filmName, getFilm, resolveFilm, setWish, whoLine } from './films.js';
 import { cleanNick } from './letterboxd.js';
 import { adoptTgCard, answer, cancelParty, createParty, dayChoices, editable, isIdea, loadParty, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
 import { cancelText, createdText, linkNickname, pollText } from './discord.js';
@@ -183,7 +183,7 @@ async function addFlow(app, text, uid, person, reply) {
   return reply(wishText(await setWish(app, person, r.id, true)));
 }
 function wishText(r) {
-  return `${r.on ? 'Aggiunto' : 'Tolto'}: <b>${html(filmName(r.film))}</b>\n${factLine(r.film, html)}\nInteressati: ${r.n}`;
+  return `${r.on ? 'Aggiunto' : 'Tolto'}: <b>${html(filmName(r.film))}</b>\n${factLine(r.film, html)}\n${whoLine(r.names, html)}`;
 }
 
 const dayKb = (app, make) => rowsOf(dayChoices(app, 12).map((d, i) => btn(i === 0 ? 'Oggi' : i === 1 ? 'Domani' : dayShort(d), make(d))), 3);
@@ -205,7 +205,7 @@ async function filmPage(app, page, q) {
   if (!rows.length) return { text: q ? `Niente nel catalogo corrisponde a "${html(q)}".` : 'Il catalogo è ancora vuoto. Aggiungi film, serie e anime con /scegli o /aggiungi', kb: [] };
   const pages = Math.ceil(total / PAGE), k0 = page * PAGE;
   const list = rows.map((f, i) => {
-    return `${k0 + i + 1}. <b>${html(filmName(f))}</b>, ${plural(f.n, 'interessato', 'interessati')}\n${factLine(f, html)}`;
+    return `${k0 + i + 1}. <b>${html(filmName(f))}</b>\n${factLine(f, html)}\n<i>${whoLine(f.names, html)}</i>`;
   });
   return {
     text: `<b>${q ? `Ricerca: ${html(q)}` : 'Cosa vogliamo vedere'}</b>\n\n${list.join('\n\n')}\n\nTocca un numero se vuoi vederlo anche tu.${pages > 1 ? ` Pagina ${page + 1} di ${pages}.` : ''}`,
