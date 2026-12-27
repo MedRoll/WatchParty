@@ -12,6 +12,7 @@
 - Ora da decidere: il giorno si fissa subito, l'ora dopo, con avviso al gruppo.
 - Annunci Discord in un canale di testo o in un forum (un post per serata, etichetta secondo il tipo).
 - Forum Discord nei due sensi: i post scritti a mano con etichetta film, serie tv o anime entrano nel sito; giorno e ora si leggono dal testo; senza data diventano "Proposte senza data". Esclusi manga, altro e senza etichetta (solo visione, non lettura).
+- Chi crea una serata può modificarla in tutto fino all'inizio (anche gli amministratori); avviso al gruppo solo se cambiano titolo, giorno o ora.
 - Risposte: Mi interessa, Forse, No.
 - Alla creazione si avvisa per nome chi aveva il film in lista.
 - Votazione della data facoltativa, da 2 a 5 giorni; a parità vince il più vicino.
@@ -39,6 +40,7 @@
 | src/parties.js | serate, risposte, annunci, promemoria |
 | src/discord.js, src/telegram.js | comandi e pulsanti |
 | src/posts.js | proposte dal forum Discord, reazioni |
+| src/edit.js | modifica di una serata |
 | src/polls.js | votazione della data |
 | src/series.js | serate a puntate |
 | src/login.js | collegamento dei dispositivi |

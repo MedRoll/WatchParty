@@ -22,6 +22,7 @@ export const TG_COMMANDS = [
   ['entra', 'Collega un telefono o un PC al sito: /entra 123456'],
   ['letterboxd', 'Toglie dalla lista i film già visti: /letterboxd nickname'],
   ['sposta', 'Cambia giorno o ora: /sposta domani 21:15'],
+  ['modifica', 'Modifica una tua serata: titolo, giorno, ora, note, episodi'],
   ['annulla', 'Annulla una tua serata'],
   ['vota', 'Fai votare la data: /vota Alien venerdì 21:30, sabato 21:00'],
   ['serie', 'Una serata che si ripete, a puntate'],
@@ -119,6 +120,7 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
       if (/^entra\d{6}$/.test(arg)) return reply(`Vuoi collegare a te il dispositivo che mostra il codice <b>${arg.slice(5)}</b>?\n\nConferma solo se l'hai chiesto tu: da quel dispositivo si potrà rispondere e creare serate a tuo nome.`, [[btn('Sì, sono io', `e:${arg.slice(5)}:${uid}`)]]);
       if (arg === 'film') return onCommand(app, { cmd: 'scegli', arg: '', person, reply, priv, uid });
       if (arg === 'importa') return onCommand(app, { cmd: 'importa', arg: '', person, reply, priv, uid });
+      if (arg === 'modifica') return onCommand(app, { cmd: 'modifica', arg: '', person, reply, priv, uid });
       if (arg === 'io') return onCommand(app, { cmd: 'calendario', arg: '', person, reply, priv, uid });
       return reply(`Ciao ${html(person.name)}! Questo è <b>Arkanight WatchParty</b>: da qui organizzi le serate del gruppo.\n\n1. Scegli film, serie e anime che vuoi vedere: /scegli\nHai già una watchlist su Letterboxd? Portala qui: /importa\n2. Collega Letterboxd, così i film che segni come visti spariscono dalla lista: /letterboxd nickname\n3. Crea una serata: /serata Alien domani 21:30`, personalLink(app, person, priv, 'film'));
     case 'serata': {
@@ -153,6 +155,12 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     }
     case 'serie': return reply('Le serie a puntate si creano dal sito: "Nuova serata", scegli la serie o l\'anime e spunta "Si ripete".', personalLink(app, person, priv, 'io'));
     case 'classifica': return reply(await rankingText(app, person, { b: (x) => `<b>${html(x)}</b>`, e: html }), app.base ? [[{ text: 'Vedi tutto sul sito', url: `${app.base}/#visti` }]] : undefined);
+    case 'modifica': {
+      const list = await editable(app, person);
+      if (!list.length) return reply('Non hai serate da modificare. Può farlo solo chi le ha create o un amministratore.');
+      if (!priv) return reply('Ti faccio scegliere in privato:', [[{ text: 'Modifica una serata', url: `https://t.me/${app.cfg.tg_bot}?start=modifica` }]]);
+      return reply('Quale serata modifichi? Si apre il sito, già pronto. I link sono personali: non condividerli.', list.slice(0, 10).map((p) => [{ text: cut(`${p.title}, ${isIdea(p) ? 'senza data' : dayShort(local(p.starts, app.tz).date)}`, 60), url: `${app.base}/?modifica=${p.id}#io=${person.token}` }]));
+    }
     case 'annulla': case 'sposta': {
       const list = await editable(app, person);
       if (!list.length) return reply('Non hai serate da modificare. Può farlo solo chi le ha create o un amministratore.');

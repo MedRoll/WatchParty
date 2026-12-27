@@ -59,6 +59,7 @@ Se il gruppo Telegram è numeroso, rendi il bot amministratore: riconosce i memb
 | `/vota` | Fa votare la data. Su Telegram: `/vota Alien venerdì 21:30, sabato 21:00, domenica` |
 | `/serie` | Una serata a puntate che si ripete (su Telegram si crea dal sito) |
 | `/classifica` | Il vostro anno: film più amati, chi organizza, ore insieme |
+| `/modifica` | Modifica una serata: titolo, giorno, ora, note, episodi. Su Telegram apre il sito già pronto |
 | `/annulla` | Annulla una serata. Come `/sposta`, è per chi l'ha creata e per gli amministratori |
 
 ## Telefono e PC insieme
@@ -70,6 +71,10 @@ Discord e Telegram partono come due persone separate: per unirle scrivi `/letter
 ## Film, serie TV e anime
 
 Stanno nello stesso catalogo, con i filtri Tutto, Film, Serie TV e Anime. Per "anime" si intendono le serie animate giapponesi; i film d'animazione restano tra i film. Dati, episodi e locandine arrivano da TMDB. Letterboxd riguarda i film: serie e anime si aggiungono dal sito o con `/aggiungi`. Votare una puntata non toglie la serie dalla lista, succede solo con l'ultima.
+
+## Modificare una serata
+
+Chi l'ha creata (o un amministratore) la apre dal sito e tocca "Modifica". Si può cambiare tutto: cosa si guarda, giorno, ora, note, episodi, ripetizione. Se cambia il titolo o il momento il gruppo riceve un avviso; se cambiano solo le note si aggiorna la scheda, senza disturbare. Le risposte già date restano. Si può fare fino all'inizio della serata.
 
 ## Votazione della data
 

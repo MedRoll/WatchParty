@@ -3,10 +3,11 @@ import { TBD, dayLong, parseWhen, validTime } from './time.js';
 import { personFor, setNickname, logError } from './db.js';
 import { SHOWS, catalog, factLine, filmName, isShow, resolveFilm, searchAll, searchShows, setWish } from './films.js';
 import { checkNick, cleanNick, syncDiary } from './letterboxd.js';
-import { answer, cancelParty, createParty, dayChoices, dcCard, editable, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
+import { answer, cancelParty, createParty, dayChoices, dcCard, editable, loadParty, moveParty, refreshCards, TIMES, upcoming, when } from './parties.js';
 import { dc } from './net.js';
 import { openPoll, parseOptions, vote } from './polls.js';
 import { rankingText, rate, rateDc } from './archive.js';
+import { editParty, editText } from './edit.js';
 import { approveLogin } from './login.js';
 
 const S = 3; // opzione di testo
@@ -24,6 +25,8 @@ export const COMMANDS = [
   { name: 'entra', description: 'Collega al sito un telefono o un PC, col codice che vedi sulla pagina', options: [{ type: S, name: 'codice', description: 'Il codice di 6 cifre', required: true, max_length: 10 }] },
   { name: 'letterboxd', description: 'Collega il tuo profilo Letterboxd (solo nickname)', options: [{ type: S, name: 'nickname', description: 'Il tuo nickname su Letterboxd', required: true }] },
   { name: 'sposta', description: 'Cambia giorno o ora di una tua serata: quello che lasci vuoto resta uguale', options: [serata, { ...giorno, required: false }, { ...ora, description: 'Per esempio 21:30, oppure "Ora da decidere"' }] },
+  { name: 'modifica', description: 'Modifica una tua serata: quello che lasci vuoto resta uguale', options: [serata, { ...film, required: false }, { ...giorno, required: false }, { ...ora, description: 'Per esempio 21:30, oppure "Ora da decidere"' },
+    { type: S, name: 'note', description: 'Le nuove note; scrivi - per toglierle', max_length: 300 }, { type: 4, name: 'episodio', description: 'Per le serie: da quale episodio', min_value: 1 }, { type: 4, name: 'per_volta', description: 'Per le serie: quanti episodi', min_value: 1, max_value: 24 }] },
   { name: 'annulla', description: 'Annulla una tua serata', options: [serata, { type: 5, name: 'tutta_la_serie', description: 'Per le serie a puntate: ferma anche le prossime' }] },
   { name: 'vota', description: 'Fai votare la data al gruppo', options: [film, { type: S, name: 'date', description: 'Da 2 a 5 giorni: venerdì 21:30, sabato 21:00, domenica', required: true, max_length: 200 }, { type: 4, name: 'ore', description: 'Per quante ore si vota (24 se lo lasci vuoto)', choices: [6, 12, 24, 48, 72].map((n) => ({ name: `${n} ore`, value: n })) }] },
   { name: 'serie', description: 'Una serata che si ripete, con gli episodi che avanzano da soli', options: [
@@ -179,6 +182,15 @@ async function command(app, i, person) {
       return later(app, i, async () => {
         const p = await moveParty(app, partyId(o.serata), { date, time }, person);
         return { content: `Fatto: ${p.title} ora è ${when(app, p)}. Ho avvisato il gruppo.` };
+      });
+    }
+    case 'modifica': {
+      if (Object.keys(o).length < 2) throw new UserError('Indica almeno una cosa da cambiare: film, giorno, ora, note o episodi. Tutto il resto si modifica dal sito.');
+      const date = o.giorno && readDay(app, o.giorno), time = o.ora && needTime(o.ora);
+      return later(app, i, async () => {
+        const id = partyId(o.serata), filmId = o.film ? await oneFilm(app, o.film) : null, was = await loadParty(app, id);
+        const rep = o.episodio || o.per_volta ? { days: was.rep_days, ep: o.episodio || was.ep, n: o.per_volta || was.ep_n, last: filmId ? null : was.ep_last } : undefined;
+        return { content: md(editText(app, await editParty(app, id, { filmId, date, time, note: o.note === '-' ? '' : o.note, rep }, person))) };
       });
     }
     case 'annulla': return later(app, i, async () => ({ content: cancelText(app, await cancelParty(app, partyId(o.serata), person, { stop: o.tutta_la_serie })) }));

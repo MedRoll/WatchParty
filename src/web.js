@@ -5,6 +5,7 @@ import { catalog, factLine, fillDetails, filmFacts, getFilm, importStep, isShow,
 import { openPoll, closePoll, vote } from './polls.js';
 import { archive, rate } from './archive.js';
 import { checkLogin, openLogin } from './login.js';
+import { editParty } from './edit.js';
 import { answer, between, cancelParty, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards, rhythm } from './parties.js';
 
 const filmOut = (f) => f && { id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0, kind: f.kind || 'film', seasons: f.seasons, episodes: f.episodes, over: !!f.over };
@@ -30,6 +31,10 @@ export async function handleApi(app, req, url) {
       return json({ ...(await state(app, me)), created: r.party.id, sent: r.sent !== false, existed: !!r.existed, near: r.near?.title });
     }
     if (path === 'move') { await moveParty(app, +body.party, { date: body.date, time: body.tbd ? TBD : body.time }, need()); return json(await state(app, me)); }
+    if (path === 'edit') {
+      const r = await editParty(app, +body.party, { filmId: +body.film || null, title: body.title, kind: body.kind, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, rep: body.rep }, need());
+      return json({ ...(await state(app, me)), changed: r.changed, told: r.told });
+    }
     if (path === 'cancel') { const p = await cancelParty(app, +body.party, need(), { stop: !!body.stop }); return json({ ...(await state(app, me)), next: p.next?.id }); }
     if (path === 'poll') {
       const r = await openPoll(app, { partyId: +body.party || null, filmId: +body.film || null, title: body.title, kind: body.kind, note: body.note, hours: body.hours, person: need(),
@@ -68,7 +73,7 @@ async function state(app, me) {
   const view = (p) => {
     const a = by.get(p.id) || [], idea = isIdea(p), l = idea ? {} : local(p.starts, app.tz);
     return {
-      id: p.id, title: p.title, starts: p.starts, ends: p.starts + duration(p), date: l.date || null, time: p.tbd ? null : l.time, tbd: !!p.tbd, idea, note: p.note, off: p.status === 'off',
+      id: p.id, title: p.title, base: p.base, rep: { days: p.rep_days, ep: p.ep, n: p.ep_n, last: p.ep_last }, starts: p.starts, ends: p.starts + duration(p), date: l.date || null, time: p.tbd ? null : l.time, tbd: !!p.tbd, idea, note: p.note, off: p.status === 'off',
       film: filmOut(p.film), poster: p.film?.poster || p.poster, kind: p.kind, host: me ? p.hostname : null, edit: !!me && p.status !== 'off' && (idea || p.starts > app.now) && (!!me.admin || p.host === me.id),
       rhythm: rhythm(app, p) || null, poll: p.poll_end ? { ...(({ date, time }) => ({ date, time }))(local(p.poll_end, app.tz)), open: p.poll_end > app.now, options: optionsOf(p.id) } : null,
       mine: me ? a.find((r) => r.person_id === me.id)?.answer || null : null,

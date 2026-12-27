@@ -94,12 +94,13 @@
     <label>Tipo<select id="fkind"><option value="film">Film da decidere</option><option value="serie tv">Serie TV</option><option value="anime">Anime</option><option value="altro">Altro</option></select></label>
     <button type="button" class="link" id="unfree">Cerca nel catalogo</button>
   </div>
-  <div class="mode" role="radiogroup" aria-label="Quando">
+  <div class="mode" id="fmode" role="radiogroup" aria-label="Quando">
     <label><input type="radio" name="mode" value="fixed" checked><span>So già il giorno</span></label><label><input type="radio" name="mode" value="poll"><span>Facciamo votare</span></label>
   </div>
   <div id="fixed">
     <div class="two"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>
     <label class="check"><input type="checkbox" id="ftbd">L'ora è ancora da decidere</label>
+    <p class="epn" id="fonly" hidden></p>
     <div id="fser" hidden>
       <div class="two"><label>Da episodio<input type="number" id="fep" min="1" max="9999" inputmode="numeric" placeholder="facoltativo"></label><label>Quanti episodi<input type="number" id="fepn" min="1" max="24" inputmode="numeric" placeholder="1"></label></div>
       <p class="epn" id="fephint" hidden></p>

@@ -13,7 +13,7 @@ after(() => w.mf.dispose());
 test('configurazione: password, webhook, comandi', async () => {
   assert.equal((await w.post('/api/setup', { key: 'sbagliata' })).status, 401);
   assert.ok(last(w.calls, 'setWebhook').body.url === 'https://wp.test/telegram');
-  assert.equal(last(w.calls, '/guilds/70000/commands').body.length, 13);
+  assert.equal(last(w.calls, '/guilds/70000/commands').body.length, 14);
   const kv = Object.fromEntries((await w.db.prepare('SELECT * FROM kv').all()).results.map((r) => [r.k, r.v]));
   assert.equal(kv.tg_chat, '-500'); assert.equal(kv.tg_code, '');
 });
@@ -574,4 +574,67 @@ test('i titoli si chiedono in italiano: elenchi, ricerca e schede', w2do('80000'
 test('se TMDB inciampa una volta si riprova da soli', w2do('80000', async (w2) => {
   w2.stumble = 1; assert.equal((await w2.api('films?tab=popolari&q=fargo&tipo=serie')).films?.length, 1);
   w2.stumble = 2; assert.match((await w2.api('films?tab=popolari&q=fargo&tipo=serie')).error, /non risponde/);
+}));
+
+test('modificare una serata: solo chi l\'ha creata, avvisi solo quando servono', w2do('82000', async (w2) => {
+  await w2.cmd(10, 'calendario'); await w2.cmd(20, 'calendario'); const t = await w2.token('dc', 10), other = await w2.token('dc', 20);
+  await w2.api('wish', other, { film: 348, on: true });
+  let s = await w2.api('party', t, { film: 496243, date: day(2), time: '21:00', note: 'In italiano' }); const id = s.created;
+  await w2.api('rsvp', other, { party: id, answer: 'yes' });
+  const edit = async (body, who = t) => { let r; const c = await w2.since(async () => { r = await w2.api('edit', who, { party: id, ...body }); }); return { r, c, p: r.parties?.find((x) => x.id === id) }; };
+  const tgText = (c) => c.filter((x) => x.path.endsWith('/sendMessage')).map((x) => x.body.text);
+
+  let e = await edit({ note: 'Mia!' }, other); assert.match(e.r.error, /solo chi ha creato/); assert.equal(e.c.filter((x) => x.host !== 'api.themoviedb.org').length, 0);
+  assert.match((await edit({ note: 'x' }, null)).r.error, /collega/);
+
+  // solo le note: scheda aggiornata, nessun avviso
+  e = await edit({ film: 496243, date: day(2), time: '21:00', note: 'Con sottotitoli', rep: null }); assert.deepEqual([e.r.changed, e.r.told, e.p.note, e.p.title], [true, false, 'Con sottotitoli', 'Parasite (2019)']);
+  assert.equal(tgText(e.c).length, 0); assert.match(last(e.c, 'editMessageCaption').body.caption, /Con sottotitoli/); assert.match(e.c.find((x) => /scheduled-events\/\w+$/.test(x.path)).body.description, /Con sottotitoli/);
+  // niente di diverso: non succede nulla
+  e = await edit({ film: 496243, date: day(2), time: '21:00', note: 'Con sottotitoli', rep: null }); assert.deepEqual([e.r.changed, e.c.filter((x) => /telegram|discord/.test(x.host)).length], [false, 0]);
+
+  // un altro film: foto, evento, post e un solo avviso, con chi lo voleva vedere
+  e = await edit({ film: 348 }); assert.deepEqual([e.p.title, e.p.film.id, e.p.note, e.p.count.yes], ['Alien (1979)', 348, 'Con sottotitoli', 2]);
+  assert.match(last(e.c, 'editMessageMedia').body.media.media, /image\.tmdb\.org/); assert.ok(!last(e.c, 'editMessageCaption')); assert.equal(e.c.find((x) => /scheduled-events\/\w+$/.test(x.path)).body.name, 'Alien (1979)');
+  assert.deepEqual(tgText(e.c).length, 1); assert.match(tgText(e.c)[0], /Cambio di programma: ora guardiamo <b>Alien \(1979\)<\/b> invece di <b>Parasite \(2019\)<\/b>/);
+  const dcMsg = e.c.filter((x) => /invece di/.test(x.body?.content || '')); assert.equal(dcMsg.length, 1); assert.match(dcMsg[0].body.content, /Volevate vederlo: <@20>/); assert.ok(dcMsg[0].body.allowed_mentions.users.includes('20'));
+  assert.ok(e.c.some((x) => /^Alien \(1979\), /.test(x.body?.name || '') && /\/channels\//.test(x.path)), 'il post cambia nome');
+
+  // film e giorno insieme: un avviso solo
+  e = await edit({ film: 496243, date: day(3), time: '20:30' }); assert.deepEqual([e.p.title, e.p.date, e.p.time], ['Parasite (2019)', day(3), '20:30']);
+  assert.equal(tgText(e.c).length, 1); assert.match(tgText(e.c)[0], /Serata spostata[\s\S]*invece di <b>Alien/);
+  // titolo a mano, senza locandina: scheda nuova al posto della foto
+  e = await edit({ title: 'Serata a sorpresa', kind: 'altro' }); assert.deepEqual([e.p.title, e.p.film, e.p.kind], ['Serata a sorpresa', null, 'altro']); assert.ok(last(e.c, 'deleteMessage'));
+  assert.equal((await row1(w2, 'SELECT tg_photo FROM parties WHERE id=' + id)).tg_photo, 0);
+  // ora di nuovo da decidere
+  e = await edit({ tbd: true }); assert.equal(e.p.tbd, true); assert.equal(e.p.date, day(3));
+  // non deve sovrapporsi a una uguale, né si modifica dopo l'inizio
+  await w2.api('party', t, { film: 348, date: day(5), time: '21:00' }); assert.match((await edit({ film: 348, date: day(5), time: '21:00' })).r.error, /già una serata uguale/); assert.equal((await row1(w2, 'SELECT title FROM parties WHERE id=' + id)).title, 'Serata a sorpresa');
+  assert.match((await edit({ date: day(-1), time: '21:00' })).r.error, /già passata/);
+  await w2.reset(id, `starts=${NOW() - 60}`); assert.match((await edit({ note: 'tardi' })).r.error, /già iniziata/);
+}));
+
+test('modificare serie, proposte e dai bot', w2do('80000', async (w2) => {
+  await w2.cmd(10, 'calendario'); const t = await w2.token('dc', 10), party = async (id) => row1(w2, 'SELECT * FROM parties WHERE id=' + id);
+  let s = await w2.api('party', t, { film: -73223, date: day(2), time: '21:00', rep: { days: 7, ep: 5, n: 2 } }); const id = s.created;
+  let p = s.parties.find((x) => x.id === id); assert.deepEqual([p.base, p.rep], ['Black Clover', { days: 7, ep: 5, n: 2, last: null }]);
+  const at = (await party(id)).rep_at;
+  // altro giorno e altri episodi: la cadenza resta quella
+  s = await w2.api('edit', t, { party: id, film: -73223, date: day(3), time: '21:00', note: '', rep: { days: 7, ep: 7, n: 1 } }); p = s.parties.find((x) => x.id === id); assert.equal(p.title, 'Black Clover, episodio 7'); assert.equal((await party(id)).rep_at, at);
+  // smette di ripetersi, poi diventa un film
+  await w2.api('edit', t, { party: id, film: -73223, rep: { days: 0, ep: 7, n: 1 } }); assert.deepEqual([(await party(id)).rep_days, (await party(id)).rep_at, (await party(id)).ep], [null, null, 7]);
+  await w2.api('edit', t, { party: id, film: 348 }); p = await party(id); assert.deepEqual([p.title, p.kind, p.ep, p.film_id], ['Alien (1979)', 'film', null, 348]);
+  // Discord
+  let c = await w2.since(() => w2.cmd(10, 'modifica', { serata: String(id), film: 'id:-30991', episodio: 4, note: 'Doppiato' })); p = await party(id); assert.deepEqual([p.title, p.ep, p.ep_n, p.note], ['Cowboy Bebop', 4, 1, 'Doppiato']);
+  assert.match(last(c, '/messages/@original').body.content, /^Fatto: Cowboy Bebop, episodio 4/);
+  await w2.cmd(10, 'modifica', { serata: String(id), note: '-' }); assert.equal((await party(id)).note, null);
+  assert.match((await w2.cmd(10, 'modifica', { serata: String(id) })).data.content, /almeno una cosa/);
+  c = await w2.since(() => w2.cmd(20, 'modifica', { serata: String(id), note: 'no' })); assert.match(last(c, '/messages/@original').body.content, /solo chi ha creato/);
+  // Telegram: in privato i link già pronti, nel gruppo no
+  await w2.tgMsg(3, '/serata Matrix domani 21:30'); const mine = (await row1(w2, "SELECT id FROM parties WHERE title='Matrix (1999)'")).id;
+  assert.match(last(await w2.since(() => w2.tgMsg(3, '/modifica')), 'sendMessage').body.reply_markup.inline_keyboard[0][0].url, /start=modifica$/);
+  const kb = last(await w2.since(() => w2.tgMsg(3, '/start modifica', true)), 'sendMessage').body.reply_markup.inline_keyboard; assert.equal(kb.length, 1); assert.ok(kb[0][0].url.endsWith(`/?modifica=${mine}#io=${await w2.token('tg', 3)}`));
+  // proposta in votazione: cambia il film, la votazione resta
+  s = await w2.api('poll', t, { film: 348, options: [{ date: day(4), time: '21:00' }, { date: day(5), time: '21:00' }], hours: 24 });
+  c = await w2.since(async () => { s = await w2.api('edit', t, { party: s.created, film: 679, note: 'Versione lunga' }); }); const i = s.ideas[0]; assert.deepEqual([i.film.id, i.note, i.poll.options.length, i.idea], [679, 'Versione lunga', 2, true]); assert.ok(c.some((x) => /Proposta cambiata: ora è <b>Aliens/.test(x.body?.text || '')));
 }));

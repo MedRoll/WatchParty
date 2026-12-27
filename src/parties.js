@@ -5,7 +5,7 @@ import { tg, dc, hasTg, hasDc } from './net.js';
 import { logError } from './db.js';
 import { nextOccurrence } from './series.js';
 
-const POSTER = 'https://image.tmdb.org/t/p/w342';
+export const POSTER = 'https://image.tmdb.org/t/p/w342';
 const COLOR = 0xff9eb5, COLOR_OFF = 0x6b7f7a;
 export const ANSWERS = { yes: 'Mi interessa', maybe: 'Forse', no: 'No' };
 /** Tipi di serata: corrispondono alle etichette del forum Discord con lo stesso nome. */
@@ -17,9 +17,9 @@ export const minutes = (p) => (p.film && !isShow(p.film) ? p.film.runtime || 120
 export const duration = (p) => (p.tbd ? 60 : (minutes(p) + 20) * 60);
 // status: 'on' in programma, 'idea' proposta senza data, 'off' annullata
 export const isIdea = (p) => p.status === 'idea';
-const art = (p) => p.film?.poster || p.poster;
+export const art = (p) => p.film?.poster || p.poster;
 export const when = (app, p) => (isIdea(p) ? (p.poll_end ? 'data da votare' : 'data da decidere') : whenText(p.starts, app.now, app.tz, !!p.tbd));
-const dcWhen = (app, p) => (p.tbd ? when(app, p) : `<t:${p.starts}:F>`);
+export const dcWhen = (app, p) => (p.tbd ? when(app, p) : `<t:${p.starts}:F>`);
 
 export const optionText = (app, o) => { const l = local(o.starts, app.tz); return o.tbd ? dayShort(l.date) : `${dayShort(l.date)} ${l.time}`; };
 /** "ogni venerdì", "ogni due settimane, di venerdì", "ogni giorno" */
@@ -148,7 +148,7 @@ export async function both(app, where, { onDc, onTg }) {
 const dcChan = (app, p) => p.dc_chan || app.cfg.dc_channel;
 const isPost = (p) => !!p.dc_msg && p.dc_chan === p.dc_msg; // nei forum il primo messaggio ha lo stesso id del post
 
-function postName(app, p) {
+export function postName(app, p) {
   const head = `${p.status === 'off' ? 'ANNULLATA: ' : ''}${cut(p.base, 60)}`;
   if (isIdea(p)) return `${head}, ${when(app, p)}`;
   if (p.rep_days && p.status !== 'off') return `${head}, ${rhythm(app, p)}${p.tbd ? '' : ` ${local(p.rep_at || p.starts, app.tz).time}`}`;
@@ -176,7 +176,7 @@ async function editDcCard(app, p) {
     await send();
   }
 }
-const renamePost = (app, p) => (hasDc(app) && isPost(p) ? dc(app, 'PATCH', `/channels/${p.dc_chan}`, { name: postName(app, p) }).catch((e) => logError(app, 'titolo del post Discord', e)) : null);
+export const renamePost = (app, p) => (hasDc(app) && isPost(p) ? dc(app, 'PATCH', `/channels/${p.dc_chan}`, { name: postName(app, p) }).catch((e) => logError(app, 'titolo del post Discord', e)) : null);
 
 export async function sendTgCard(app, p) {
   const t = tgCard(app, p);
@@ -225,10 +225,10 @@ export async function announce(app, p, { next, thread } = {}) {
 
 /** L'evento Discord vuole un'ora precisa: con l'ora da decidere nasce solo quando viene fissata. */
 export const createEvent = (app, p) => (hasDc(app) ? dc(app, 'POST', `/guilds/${app.cfg.dc_guild}/scheduled-events`, eventBody(app, p)).catch((e) => logError(app, 'evento Discord', e)) : null);
-const patchEvent = (app, p, body) => (hasDc(app) && p.dc_event ? dc(app, 'PATCH', `/guilds/${app.cfg.dc_guild}/scheduled-events/${p.dc_event}`, body).catch((e) => logError(app, 'evento Discord', e)) : null);
+export const patchEvent = (app, p, body) => (hasDc(app) && p.dc_event ? dc(app, 'PATCH', `/guilds/${app.cfg.dc_guild}/scheduled-events/${p.dc_event}`, body).catch((e) => logError(app, 'evento Discord', e)) : null);
 
 const iso = (ts) => new Date(ts * 1000).toISOString();
-function eventBody(app, p) {
+export function eventBody(app, p) {
   const voice = app.cfg.dc_voice;
   return {
     name: cut(p.title, 100), privacy_level: 2, scheduled_start_time: iso(p.starts), scheduled_end_time: iso(p.starts + duration(p)),
@@ -242,22 +242,22 @@ export async function refreshCards(app, p, skip) {
   const t = tgCard(app, p);
   await Promise.all([
     skip !== 'dc' && hasDc(app) && p.dc_msg && editDcCard(app, p).catch((e) => logError(app, 'scheda Discord', e)),
-    hasTg(app) && p.tg_msg && tg(app, p.tg_photo ? 'editMessageCaption' : 'editMessageText', {
+    skip !== 'tg' && hasTg(app) && p.tg_msg && tg(app, p.tg_photo ? 'editMessageCaption' : 'editMessageText', {
       chat_id: app.cfg.tg_chat, message_id: p.tg_msg, [p.tg_photo ? 'caption' : 'text']: t.text, parse_mode: 'HTML', reply_markup: t.keyboard,
     }).catch((e) => /not modified/.test(e.message) || logError(app, 'scheda Telegram', e)),
   ]);
 }
 
-/** Avviso breve, agganciato alla scheda della serata. */
-export async function notify(app, p, where, textDc, textTg, all) {
+/** Avviso breve, agganciato alla scheda della serata. wish: chi aveva il titolo in lista, da menzionare. */
+export async function notify(app, p, where, textDc, textTg, all, wish) {
   const ping = all ? dcPing(app) : mentions(app, p, 'dc'), who = all ? { text: '' } : mentions(app, p, 'tg');
   return both(app, where, {
     onDc: () => dc(app, 'POST', `/channels/${dcChan(app, p)}/messages`, {
-      content: `${ping.text}${textDc}`, allowed_mentions: ping.allow,
+      content: `${ping.text}${textDc}${wish?.dc || ''}`, allowed_mentions: wish?.users.length ? { ...ping.allow, users: [...new Set([...(ping.allow.users || []), ...wish.users])] } : ping.allow,
       ...(p.dc_msg ? { message_reference: { message_id: p.dc_msg, fail_if_not_exists: false } } : {}),
     }),
     onTg: () => sendTg(app, 'sendMessage', {
-      text: textTg + (who.text ? `\n${who.text}` : ''), parse_mode: 'HTML', link_preview_options: { is_disabled: true },
+      text: textTg + (who.text ? `\n${who.text}` : '') + (wish?.tg ? `\n${wish.tg}` : ''), parse_mode: 'HTML', link_preview_options: { is_disabled: true },
       ...(p.tg_msg ? { reply_parameters: { message_id: p.tg_msg, allow_sending_without_reply: true } } : {}),
     }),
   });
@@ -309,7 +309,7 @@ export async function createParty(app, { filmId, title, kind, date, time, note, 
 }
 
 /** Serie a puntate: ogni quanti giorni, da quale episodio, quanti per volta, fino a quale. */
-function checkSeries(rep, film) {
+export function checkSeries(rep, film) {
   if (!rep) return {};
   const int = (v, max) => { const n = Math.floor(+v); return n >= 1 && n <= max ? n : null; };
   const days = +rep.days || 0, ep = int(rep.ep, 9999), n = ep ? int(rep.n, 24) || 1 : null;
@@ -344,8 +344,8 @@ export async function cancelParty(app, id, person, { stop } = {}) {
   return p;
 }
 
-/** Cambia giorno, ora o entrambi. Quello che non viene indicato resta com'è. */
-export async function moveParty(app, id, { date, time }, person, reason = '') {
+/** Cambia giorno, ora o entrambi. Quello che non viene indicato resta com'è. more: altre modifiche da dire nello stesso avviso. */
+export async function moveParty(app, id, { date, time }, person, reason = '', more = null) {
   const old = await loadParty(app, id);
   mayEdit(old, person);
   const idea = isIdea(old);
@@ -364,10 +364,10 @@ export async function moveParty(app, id, { date, time }, person, reason = '') {
   if (idea) {
     await notify(app, p, 'data decisa', `${reason || 'Data decisa'}: **${md(p.title)}** è ${dcWhen(app, p)}.`, `🗓 ${reason || 'Data decisa'}: <b>${html(p.title)}</b> è ${when(app, p)}.`, true);
   } else if (old.tbd && !tbd && date === was.date) {
-    await notify(app, p, 'ora decisa', `Ora decisa: **${md(p.title)}** è ${dcWhen(app, p)}.`, `🕘 Ora decisa: <b>${html(p.title)}</b> è ${when(app, p)}.`, true);
+    await notify(app, p, 'ora decisa', `Ora decisa: **${md(p.title)}** è ${dcWhen(app, p)}.${more?.dc || ''}`, `🕘 Ora decisa: <b>${html(p.title)}</b> è ${when(app, p)}.${more?.tg || ''}`, true, more?.wish);
   } else {
     const ask = 'Se non puoi più, cambia la tua risposta.';
-    await notify(app, p, 'spostamento', `Serata spostata: **${md(p.title)}** ora è ${dcWhen(app, p)}. Prima era ${dcWhen(app, old)}. ${ask}`, `🔁 Serata spostata: <b>${html(p.title)}</b> ora è ${when(app, p)}. Prima era ${when(app, old)}. ${ask}`);
+    await notify(app, p, 'spostamento', `Serata spostata: **${md(p.title)}** ora è ${dcWhen(app, p)}. Prima era ${dcWhen(app, old)}.${more?.dc || ''} ${ask}`, `🔁 Serata spostata: <b>${html(p.title)}</b> ora è ${when(app, p)}. Prima era ${when(app, old)}.${more?.tg || ''} ${ask}`, false, more?.wish);
   }
   await renamePost(app, p);
   if (tbd) {

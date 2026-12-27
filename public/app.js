@@ -6,7 +6,7 @@ const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* resta in memoria */ } },
 };
-let token = store.get('wp_token') || '', S = null, month = null, picked = null, target = null;
+let token = store.get('wp_token') || '', S = null, month = null, picked = null, target = null, editing = null;
 
 /** Crea elementi senza mai passare testo come HTML. */
 function el(tag, props = {}, ...kids) {
@@ -116,8 +116,8 @@ function drawHero() {
       el('button', { 'aria-pressed': String(p.mine === k), onclick: () => act(() => api('rsvp', { party: p.id, answer: k })) }, x))),
     el('p', { class: 'who' }, over ? 'Serata conclusa. ' : '', line || (over ? '' : 'Ancora nessuna risposta')),
     p.host && el('p', { class: 'by' }, `${p.idea ? 'Proposta da' : 'Organizza'} ${p.host}`),
-    p.edit && el('p', { class: 'own' }, p.poll && el('button', { class: 'link', onclick: () => closeVote(p) }, 'Chiudi la votazione'), p.idea && !p.poll && el('button', { class: 'link', onclick: () => openVote(p) }, 'Fai votare la data'), el('button', { class: 'link', onclick: () => openMove(p) }, p.idea ? 'Fissa la data' : p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta'), el('button', { class: 'link', onclick: () => openCancel(p) }, p.idea ? 'Ritira la proposta' : 'Annulla'))),
-  poster(artOf(p), 'w500'));
+    p.edit && el('p', { class: 'own' }, p.poll && el('button', { class: 'link', onclick: () => closeVote(p) }, 'Chiudi la votazione'), p.idea && !p.poll && el('button', { class: 'link', onclick: () => openVote(p) }, 'Fai votare la data'), (p.idea || p.tbd) && el('button', { class: 'link', onclick: () => openMove(p) }, p.idea ? 'Fissa la data' : 'Fissa l\'ora'), el('button', { class: 'link', onclick: () => openEdit(p) }, 'Modifica'), el('button', { class: 'link', onclick: () => openCancel(p) }, p.idea ? 'Ritira la proposta' : 'Annulla'))),
+  poster(artOf(p), 'w500') || '');
 }
 /** Un pulsante per ogni giorno possibile: se ne possono scegliere quanti se ne vuole. */
 function pollBox(p) {
@@ -202,11 +202,24 @@ function submit(form, fn) {
 }
 function openNew(film, d) {
   if (!S?.me) return openLink();
+  editing = null; $('dnewt').textContent = 'Nuova serata'; $('fmode').hidden = false; $('fonly').hidden = true;
   err($('dnew')); choose(film || null); $('fq').value = ''; $('fnote').value = ''; $('ftitle').value = '';
   $('ftbd').checked = false; $('ftbd').onchange(); $('fnew').elements.mode.value = 'fixed'; newPoll = pollRows($('fpoll')); syncMode();
   for (const k of ['fep', 'fepn', 'feplast']) $(k).value = '';
   $('fdate').min = S.today; $('fdate').value = d && d >= S.today ? d : S.today; $('fkind').value = 'film'; $('frep').checked = false; syncKind();
   $('dnew').showModal(); if (!film) findFilms();
+}
+/** La stessa finestra di "Nuova serata", già compilata. */
+function openEdit(p) {
+  editing = p; err($('dnew')); $('dnewt').textContent = p.idea ? 'Modifica la proposta' : 'Modifica la serata'; $('fmode').hidden = true;
+  $('fnew').elements.mode.value = 'fixed'; $('fq').value = ''; $('fnote').value = p.note || '';
+  $('fdate').min = S.today; $('fdate').value = p.date || S.today; $('ftime').value = p.time || '21:30'; $('ftbd').checked = p.tbd; syncMode();
+  $('fep').value = p.rep.ep || ''; $('fepn').value = p.rep.ep ? p.rep.n || '' : ''; $('feplast').value = p.rep.last || ''; $('fdays').value = p.rep.days || 7;
+  const known = p.film && (!isShow(p.film) || p.base === p.film.title);
+  $('ftitle').value = known ? '' : p.base; $('fkind').value = p.kind; if (!$('fkind').value) $('fkind').value = 'altro';
+  choose(known ? p.film : false); $('frep').checked = !!p.rep.days; syncKind();
+  $('fonly').hidden = !p.rhythm; $('fonly').textContent = p.rhythm ? `Un altro giorno o un'altra ora valgono solo per questa volta: le prossime restano ${p.rhythm}.` : '';
+  $('dnew').showModal();
 }
 function choose(f) { // film | null (da scegliere) | false (senza film)
   picked = f; syncKind(); moreInfo(f); $('pick').hidden = f !== null; $('ltitle').hidden = f !== false; $('picked').hidden = !f;
@@ -250,8 +263,8 @@ function pollRows(box) {
 let newPoll = null, oldPoll = null;
 const isPoll = () => $('fnew').elements.mode.value === 'poll';
 function syncMode() {
-  const v = isPoll(); $('fixed').hidden = v; $('fpoll').hidden = !v; $('fdate').disabled = v; $('ftime').disabled = v || $('ftbd').checked;
-  $('fgo').textContent = v ? 'Apri la votazione' : 'Crea e avvisa tutti';
+  const v = isPoll(), none = v || !!editing?.idea; $('fixed').hidden = none; $('fpoll').hidden = !v; $('fdate').disabled = none; $('ftime').disabled = none || $('ftbd').checked;
+  $('fgo').textContent = editing ? 'Salva le modifiche' : v ? 'Apri la votazione' : 'Crea e avvisa tutti';
 }
 function syncKind() { const ok = picked ? isShow(picked) : picked === false && ['serie tv', 'anime'].includes($('fkind').value); $('fser').hidden = !ok; if (!ok) $('frep').checked = false; $('frepbox').hidden = !$('frep').checked; }
 for (const r of $('fnew').elements.mode) r.onchange = syncMode;
@@ -262,17 +275,24 @@ $('new').onclick = () => openNew();
 submit($('fnew'), async () => {
   if (picked === null) throw new Error('Scegli cosa guardare dall\'elenco.');
   if (picked === false && !$('ftitle').value.trim()) throw new Error('Scrivi un titolo per la serata.');
+  const show = !$('fser').hidden, rep = show && ($('frep').checked || $('fep').value) ? { days: $('frep').checked ? +$('fdays').value : 0, ep: $('fep').value, n: $('fepn').value, last: $('frep').checked ? $('feplast').value : null } : null;
+  if (editing) {
+    const p = editing, when = p.idea ? {} : { date: $('fdate').value, time: $('ftime').value, tbd: $('ftbd').checked, rep };
+    S = await api('edit', { party: p.id, ...(picked ? { film: picked.id } : { title: $('ftitle').value, kind: $('fkind').value }), note: $('fnote').value, ...when });
+    select(p.id);
+    return toast(!S.changed ? 'Non hai cambiato nulla.' : S.told ? 'Modifiche salvate: ho avvisato il gruppo.' : 'Modifiche salvate.');
+  }
   if (isPoll()) {
     S = await api('poll', { film: picked?.id, title: $('ftitle').value, kind: $('fkind').value, note: $('fnote').value, options: newPoll.options(), hours: newPoll.hours() });
     location.hash = 'calendario'; select(S.created);
     return toast(S.existed ? 'Questa votazione è già aperta.' : 'Votazione aperta: ho avvisato il gruppo.');
   }
-  S = await api('party', { rep: !$('fser').hidden && ($('frep').checked || $('fep').value) ? { days: $('frep').checked ? +$('fdays').value : 0, ep: $('fep').value, n: $('fepn').value, last: $('frep').checked ? $('feplast').value : null } : null, film: picked?.id, title: $('ftitle').value, kind: $('fkind').value, date: $('fdate').value, time: $('ftime').value, tbd: $('ftbd').checked, note: $('fnote').value });
+  S = await api('party', { rep, film: picked?.id, title: $('ftitle').value, kind: $('fkind').value, date: $('fdate').value, time: $('ftime').value, tbd: $('ftbd').checked, note: $('fnote').value });
   location.hash = 'calendario'; select(S.created);
   toast(S.existed ? 'Questa serata era già in programma.' : !S.sent ? 'Serata creata, ma l\'annuncio non è partito.' : 'Serata creata: ho avvisato il gruppo.' + (S.near ? ` Quasi alla stessa ora c'è anche ${S.near}.` : ''));
 });
 function openMove(p) { target = p; err($('dmove')); $('mdate').min = S.today; $('mdate').value = p.date || S.today; $('mtime').value = p.time || '21:30'; $('mtbd').checked = false; $('mtbd').onchange(); $('dmovet').textContent = p.idea ? 'Fissa la data' : p.tbd ? 'Fissa l\'ora o sposta' : 'Sposta la serata'; $('dmove').showModal(); }
-for (const k of ['f', 'm']) $(k + 'tbd').onchange = () => { $(k + 'time').disabled = $(k + 'tbd').checked || (k === 'f' && isPoll()); };
+for (const k of ['f', 'm']) $(k + 'tbd').onchange = () => { $(k + 'time').disabled = $(k + 'tbd').checked || (k === 'f' && (isPoll() || !!editing?.idea)); };
 submit($('fmove'), async () => { S = await api('move', { party: target.id, date: $('mdate').value, time: $('mtime').value, tbd: $('mtbd').checked }); select(target.id); toast('Fatto: ho avvisato il gruppo.'); });
 function openVote(p) { target = p; err($('dpoll')); oldPoll = pollRows($('ppoll')); $('dpoll').showModal(); }
 submit($('fvote'), async () => { S = await api('poll', { party: target.id, options: oldPoll.options(), hours: oldPoll.hours() }); select(target.id); toast('Votazione aperta: ho avvisato il gruppo.'); });
@@ -431,6 +451,10 @@ async function start() {
   sel ??= p?.id ?? null; month ||= (p?.date || S.today).slice(0, 7);
   draw(); route(); drawTop();
   if (!S.me && alive()) checkLink();
+  // Dal bot: ?modifica=12 apre subito la finestra
+  const edit = +new URLSearchParams(location.search).get('modifica'), q = edit && all().find((x) => x.id === edit);
+  if (edit) history.replaceState(null, '', location.pathname + location.hash);
+  if (q?.edit) { select(q.id); openEdit(q); } else if (edit && S.me) toast('Questa serata non si può più modificare.');
 }
 addEventListener('hashchange', route);
 document.addEventListener('visibilitychange', async () => { if (!document.hidden && S && !document.querySelector('dialog[open]')) { try { S = await api('state'); draw(); } catch { /* resta quanto già mostrato */ } } });
