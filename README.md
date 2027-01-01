@@ -116,6 +116,10 @@ Funziona anche al contrario. Ogni 5 minuti il bot guarda i post scritti a mano n
 - Al bot servono i permessi "Leggere la cronologia dei messaggi" e "Message Content Intent". Il secondo prova ad attivarlo da solo `/setup`, che avvisa se non ci riesce.
 
 
+## Il post CALENDARIO
+
+Se nel forum c'è un post che si chiama "Calendario", il bot lo usa come canale di servizio. Ci tiene un solo messaggio, che si aggiorna da solo, con le prossime serate, le proposte senza data e i comandi principali; lo scrive senza suono e senza menzioni. Il sito manda lì chi deve scrivere `/entra`. Il post non diventa mai una proposta. Si disattiva da `/setup`.
+
 ## Reazioni su Discord
 
 Cuori, spunte, pollici in su e simili sul post di una serata valgono come "Mi interessa". Il bot le rilegge a rotazione, di solito entro 10-20 minuti. Le risposte date con i pulsanti hanno la precedenza, e togliendo la reazione si toglie l'interesse. Le emoji personalizzate del server non contano.

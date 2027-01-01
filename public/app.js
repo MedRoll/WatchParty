@@ -466,7 +466,8 @@ async function openLink(film = null) {
   try {
     if (!alive() || !!link.merge !== merge) { $('ltg').hidden = $('lcode').hidden = true; $('lwait').textContent = 'Preparo il codice…'; link = await api('login', { merge }); store.set('wp_login', JSON.stringify(link)); }
     $('ltg').hidden = !link.telegram; if (link.telegram) $('ltg').href = link.telegram;
-    $('lcode').hidden = false; $('lcode').firstElementChild.textContent = `${link.telegram ? 'Oppure scrivi' : 'Scrivi'} al bot${link.discord ? ' su Discord' : ''}:`; $('lcode').lastElementChild.textContent = '/entra ' + link.code;
+    $('lcode').hidden = false; $('lcode').firstElementChild.textContent = !link.discord ? 'Oppure scrivi al bot:' : `${link.telegram ? 'Oppure su' : 'Su'} Discord, ${link.board ? `nel post "${link.board.name}"` : 'in un canale qualsiasi del server'}, scrivi:`;
+    $('ldc').hidden = !link.board; if (link.board) $('ldc').href = link.board.url; $('lcode').querySelector('.code').textContent = '/entra ' + link.code;
     $('lwait').textContent = 'Aspetto la conferma. Poi torna qui: la pagina si aggiorna da sola.';
     clearInterval(linkT); linkT = setInterval(checkLink, 2500);
   } catch (e) { $('lwait').textContent = ''; err($('dlink'), e.message); }

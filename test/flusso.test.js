@@ -783,3 +783,27 @@ test('unire Discord e Telegram dal sito, con conferma dal bot', w2do('82000', as
   await w2.tgPress(2, m.reply_markup.inline_keyboard[0][0].callback_data, true); assert.equal((await me(await w2.token('dc', 30))).other, null);
   assert.equal((await row1(w2, 'SELECT COUNT(*) n FROM people')).n, 3);
 }));
+
+test('post CALENDARIO: un solo messaggio col programma, aggiornato in silenzio', w2do('82000', async (w2) => {
+  const cal = w2.addPost('📅 CALENDARIO', 'qui le date', '1', { ago: 90000 }), P = `/channels/${cal.id}`;
+  const to = (c) => c.filter((x) => x.host === 'discord.com' && x.body && x.path.includes(P)), posts = (c) => to(c).filter((x) => x.method === 'POST'), edits = (c) => to(c).filter((x) => /messages\/\d+$/.test(x.path) && x.method === 'PATCH');
+  await w2.cmd(10, 'calendario'); const t = await w2.token('dc', 10);
+  const s = await w2.api('party', t, { film: 348, date: day(2), time: '21:00' }); await w2.api('party', t, { film: 603, noday: true });
+  let c = await w2.since(() => Promise.all([w2.tick(), w2.tick()])); assert.equal(posts(c).length, 1, 'uno solo anche con due controlli insieme');
+  let m = posts(c)[0].body; assert.equal(m.flags, 4096); assert.deepEqual(m.allowed_mentions, { parse: [] }); assert.equal(m.content, undefined);
+  assert.match(m.embeds[0].description, /Prossime serate[\s\S]*Alien[\s\S]*<t:\d+:F>[\s\S]*Proposte senza data[\s\S]*Matrix[\s\S]*\/entra/);
+  assert.ok(!(await w2.api('state', t)).ideas.some((p) => /calendario/i.test(p.title)), 'non diventa una proposta');
+  c = await w2.since(() => w2.tick()); assert.equal(to(c).length, 0, 'se non cambia nulla non scrive');
+  await w2.api('move', t, { party: s.created, date: day(3), tbd: true }); c = await w2.since(() => w2.tick()); assert.equal(posts(c).length, 0); assert.equal(edits(c).length, 1); assert.match(edits(c)[0].body.embeds[0].description, /ora da decidere/);
+  // il sito manda lì chi deve scrivere il codice
+  const l = await w2.api('login', null, {}); assert.deepEqual(l.board, { name: '📅 CALENDARIO', url: `https://discord.com/channels/70000/${cal.id}` });
+  // messaggio cancellato: se ne scrive un altro; post cancellato: si smette senza errori a ripetizione
+  const val = async (k) => (await row1(w2, `SELECT v FROM kv WHERE k='${k}'`))?.v; w2.gone.add(await val('dc_board_msg')); await w2.api('cancel', t, { party: s.created });
+  c = await w2.since(() => w2.tick()); assert.equal(posts(c).length, 1);
+  w2.gone.add(cal.id); w2.threads = []; await w2.api('party', t, { film: 679, noday: true }); await w2.tick(); assert.equal(await val('dc_board'), ''); assert.equal((await w2.api('login', null, {})).board, null);
+  // ritrovato tra gli archiviati, poi spento dalla configurazione
+  const two = w2.addPost('Calendario', 'x', null, { ago: 50 }); w2.threads.pop(); w2.old.push(two);
+  const setup = async (b) => (await w2.post('/api/setup', { key: 'chiave-di-prova', ...b })).json(); assert.equal((await setup({ action: 'board', on: true })).discord.forum.board, 'Calendario');
+  c = await w2.since(() => setup({ action: 'board', on: false })); assert.ok(c.some((x) => x.method === 'DELETE' && x.path.includes(two.id)));
+  c = await w2.since(() => w2.tick()); assert.ok(!c.some((x) => x.path.includes(two.id))); assert.equal((await setup({})).discord.forum.boardOff, true);
+}, false));

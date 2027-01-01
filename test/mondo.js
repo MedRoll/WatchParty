@@ -80,6 +80,10 @@ export async function makeWorld({ vars = {} } = {}) {
       if (p === '/channels/80000' && !body) return J({ id: '80000', type: 0 });
       if (p === '/channels/82000' && !body) return J({ id: '82000', type: 15, flags: 16, available_tags: [{ id: '1', name: 'film' }, { id: '2', name: 'serie tv' }, { id: '3', name: 'anime' }, { id: '4', name: 'manga' }, { id: '5', name: 'altro' }] });
       if (p.endsWith('/threads/active')) return J({ threads: world.threads.map(({ msg, ...t }) => t) });
+      if (p.includes('/threads/archived/')) return J({ threads: world.old.map(({ msg, ...t }) => t) });
+      const ids = p.match(/^\/channels\/(\d+)(?:\/messages\/(\d+))?/) || [];
+      if (world.gone.has(ids[1])) return J({ message: 'Unknown Channel' }, 404);
+      if (world.gone.has(ids[2])) return J({ message: 'Unknown Message' }, 404);
       const re = p.match(/\/messages\/(\d+)\/reactions\/(.+)$/);
       if (re) return J((world.reactions[re[1]]?.[decodeURIComponent(re[2])] || []).map((id) => ({ id: String(id), username: 'reatt' + id, global_name: 'Reatt ' + id })));
       const mid = p.match(/\/messages\/(\d+)$/)?.[1], rx = Object.entries(world.reactions[mid] || {}).map(([name, l]) => ({ count: l.length, emoji: { id: null, name } }));
@@ -102,7 +106,7 @@ export async function makeWorld({ vars = {} } = {}) {
   const base = 'https://wp.test', db = await mf.getD1Database('DB');
   const wait = () => new Promise((r) => setTimeout(r, 250));
   const world = {
-    mf, db, calls, down, diary: 0, threads: [], files: {}, stumble: 0, flags: 0, reactions: {},
+    mf, db, calls, down, diary: 0, threads: [], old: [], gone: new Set(), files: {}, stumble: 0, flags: 0, reactions: {},
     /** Un post scritto a mano nel forum, `ago` secondi fa. */
     addPost(name, content, tag, { ago = 60, user = 50, nth = 0 } = {}) {
       const id = String((BigInt(Date.now() - ago * 1000) - 1420070400000n) << 22n | BigInt(nth)), t = { id, name, parent_id: '82000', owner_id: String(user), flags: 0, applied_tags: tag ? [tag] : [], msg: { id, content, author: { id: String(user), username: 'autore' + user, global_name: 'Autore ' + user } } };

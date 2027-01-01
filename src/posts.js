@@ -26,7 +26,7 @@ export async function syncPosts(app, limit = 3) {
     if (!app.cfg.dc_since) await setCfg(app, { dc_since: String(app.now) });
     const { threads = [] } = await dc(app, 'GET', `/guilds/${app.cfg.dc_guild}/threads/active`);
     const known = new Set((await app.all(`SELECT id FROM posts UNION SELECT dc_chan FROM parties WHERE dc_chan IS NOT NULL`)).map((r) => r.id));
-    let fresh = threads.filter((t) => t.parent_id === app.cfg.dc_channel && t.owner_id !== app.cfg.dc_app && !(t.flags & 2) && !known.has(t.id))
+    let fresh = threads.filter((t) => t.parent_id === app.cfg.dc_channel && t.id !== app.cfg.dc_board && t.owner_id !== app.cfg.dc_app && !(t.flags & 2) && !known.has(t.id))
       .sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1));
     if (fresh.length) {
       const forum = await dc(app, 'GET', `/channels/${app.cfg.dc_channel}`);

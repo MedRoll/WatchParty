@@ -1,6 +1,7 @@
 import { UserError, randomHex } from './util.js';
 import { mergePeople, sharedPlatform } from './db.js';
 import { hasDc, hasTg } from './net.js';
+import { boardOf } from './board.js';
 
 const LIFE = 15 * 60, NAME = { dc: 'Discord', tg: 'Telegram' };
 const has = (person, p) => (person?.via || '').split(',').includes(p);
@@ -26,7 +27,7 @@ export async function openLogin(app, person = null) {
     const code = String(low + (crypto.getRandomValues(new Uint32Array(1))[0] % (low * 9)));
     const r = await app.run(`INSERT OR IGNORE INTO logins(code,secret,expires,merge) VALUES(?,?,?,?)`, code, secret, expires, person?.id ?? null);
     if (r.meta.changes) {
-      return { code, secret, expires, merge: !!person, telegram: other !== NAME.dc && hasTg(app) && app.cfg.tg_bot ? `https://t.me/${app.cfg.tg_bot}?start=entra${code}` : null, discord: other !== NAME.tg && !!hasDc(app) };
+      return { code, secret, expires, merge: !!person, telegram: other !== NAME.dc && hasTg(app) && app.cfg.tg_bot ? `https://t.me/${app.cfg.tg_bot}?start=entra${code}` : null, discord: other !== NAME.tg && !!hasDc(app), board: other !== NAME.tg ? boardOf(app) : null };
     }
   }
   throw new UserError('Non riesco a creare il codice. Riprova.');

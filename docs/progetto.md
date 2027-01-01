@@ -11,6 +11,7 @@
 - Nessuna password Letterboxd e nessun download obbligatorio: nickname una volta, scelta dei film con un tocco, rimozione automatica dei film segnati nel diario (feed RSS pubblico).
 - Ora da decidere: il giorno si fissa subito, l'ora dopo, con avviso al gruppo.
 - Su Discord il bot pubblica solo i post nel forum delle proposte e li tiene aggiornati: niente menzioni, promemoria, eventi, richieste di voto o risposte ai post altrui (gli avvisi si riattivano da /setup). Telegram continua ad avvisare.
+- Il post CALENDARIO del forum è il canale di servizio: ci si scrivono i comandi e il bot ci tiene un solo messaggio con il programma, aggiornato in silenzio. Si riconosce dal nome.
 - Annunci Discord in un canale di testo o in un forum (un post per serata, etichetta secondo il tipo).
 - Forum Discord nei due sensi: i post scritti a mano con etichetta film, serie tv o anime entrano nel sito; giorno e ora si leggono dal testo; senza data diventano "Proposte senza data". Esclusi manga, altro e senza etichetta (solo visione, non lettura).
 - Chi crea una serata o una proposta può modificarla in tutto fino all'inizio, e così gli amministratori; avviso al gruppo solo se cambiano titolo, giorno o ora.
@@ -46,6 +47,7 @@
 | src/parties.js | serate, risposte, annunci, promemoria |
 | src/discord.js, src/telegram.js | comandi e pulsanti |
 | src/posts.js | proposte dal forum Discord, reazioni |
+| src/board.js | post CALENDARIO su Discord |
 | src/edit.js | modifica di una serata |
 | src/polls.js | votazione della data |
 | src/series.js | serate a puntate |

@@ -5,6 +5,7 @@ import { COMMANDS } from './discord.js';
 import { TG_COMMANDS } from './telegram.js';
 import { dc, tg, hasDc, hasTg } from './net.js';
 import { syncPosts } from './posts.js';
+import { boardOf, setBoard } from './board.js';
 
 // Vedere il canale, scrivere, incorporare link, menzionare @everyone, entrare in vocale, gestire e creare eventi, leggere e scrivere nei post dei forum
 const PERMS = [10n, 11n, 14n, 16n, 17n, 20n, 33n, 38n, 44n].reduce((a, b) => a | (1n << b), 0n).toString();
@@ -18,6 +19,7 @@ export async function handleSetup(app, req, url) {
     if (app.base !== url.origin) await setCfg(app, { base: url.origin }), app.base = url.origin;
     if (b.action === 'discord') await saveDiscord(app, b);
     if (b.action === 'admin') await app.run(`UPDATE people SET boss=? WHERE id=?`, b.on ? 1 : 0, +b.person || 0);
+    if (b.action === 'board') await setBoard(app, !!b.on);
     if (b.action === 'sync') await syncPosts(app, 6);
     if (b.action === 'test') return json({ test: await sendTest(app) });
     return json(await install(app));
@@ -86,7 +88,7 @@ async function installDiscord(app) {
     ok: true, bot: a.name, endpointError: endpoint, endpoint: `${app.base}/discord`, guilds: out,
     invite: `https://discord.com/oauth2/authorize?client_id=${a.id}&scope=bot+applications.commands&permissions=${PERMS}`,
     chosen: c.dc_channel ? { guild: c.dc_guild, channel: c.dc_channel, voice: c.dc_voice || '', ping: c.dc_ping || '', alerts: c.dc_alerts === '1' } : null,
-    forum: c.dc_forum ? { reads, last: c.dc_sync ? JSON.parse(c.dc_sync) : null, posts: (await app.one(`SELECT COUNT(party_id) n FROM posts`)).n } : null,
+    forum: c.dc_forum ? { reads, board: boardOf(app)?.name || null, boardOff: c.dc_board === 'no', last: c.dc_sync ? JSON.parse(c.dc_sync) : null, posts: (await app.one(`SELECT COUNT(party_id) n FROM posts`)).n } : null,
   };
 }
 
@@ -95,6 +97,7 @@ async function saveDiscord(app, b) {
   if (!id(b.guild) || !id(b.channel)) throw new UserError('Scegli il server e il canale degli annunci.');
   const channel = await dc(app, 'GET', `/channels/${b.channel}`);
   await dc(app, 'PUT', `/applications/${app.cfg.dc_app}/guilds/${b.guild}/commands`, COMMANDS);
+  if (b.channel !== app.cfg.dc_channel) await setCfg(app, { dc_board: '', dc_board_msg: '', dc_board_sig: '', dc_board_seek: '0' });
   await setCfg(app, { dc_guild: b.guild, dc_channel: b.channel, dc_forum: channel.type === 15 ? '1' : '', dc_alerts: b.alerts ? '1' : '', dc_voice: id(b.voice) ? b.voice : '', dc_ping: b.ping === 'everyone' || id(b.ping) ? b.ping : '' });
 }
 
