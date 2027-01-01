@@ -35,7 +35,10 @@
   <div class="prog">
     <section class="hero" id="hero" aria-live="polite"></section>
     <section id="rows" aria-label="Prossime serate"></section>
-    <section id="ideas" class="ideas" hidden><h2>Proposte senza data</h2><div></div></section>
+    <section id="ideas" class="ideas" hidden>
+      <h2><button id="ideast" aria-controls="ideasl"><span>Proposte senza data</span><span class="tab"></span></button></h2>
+      <div id="ideasl"><div></div><details class="off" hidden><summary></summary><div></div></details></div>
+    </section>
     <details class="off" id="off" hidden><summary></summary><div></div></details>
   </div>
   <aside class="panel" id="mese">
@@ -64,6 +67,7 @@
   <div class="types" role="group" aria-label="Tipo">
     <button data-tipo="">Tutto</button><button data-tipo="film">Film</button><button data-tipo="serie">Serie TV</button><button data-tipo="anime">Anime</button>
   </div>
+  <div class="people" id="people" hidden></div>
   <p class="hint" id="fhint"></p>
   <div class="shelf" id="shelf"></div>
   <button class="btn more" id="more" hidden>Mostra altro</button>

@@ -1,7 +1,7 @@
 import { UserError, json, cut } from './util.js';
 import { TBD, addDays, local } from './time.js';
 import { personByToken, logError } from './db.js';
-import { catalog, factLine, fillDetails, filmFacts, filmSheet, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish, wishers } from './films.js';
+import { catalog, factLine, fillDetails, filmFacts, filmSheet, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish, wishers, wishPeople } from './films.js';
 import { openPoll, closePoll, vote } from './polls.js';
 import { archive, rate } from './archive.js';
 import { checkLogin, missing, openLogin } from './login.js';
@@ -28,6 +28,11 @@ export async function handleApi(app, req, url) {
     if (path === 'login/check') return json(await checkLogin(app, body.secret));
     if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, names: r.names, n: r.n, mine: r.on, ready: 1 }, me) }); }
     if (path === 'rsvp') { const p = await answer(app, +body.party, need(), body.answer); app.wait(refreshCards(app, p)); return json(await state(app, me)); }
+    if (path === 'hide') {
+      if (body.on) await app.run(`INSERT OR IGNORE INTO hidden(person_id,party_id) SELECT ?, id FROM parties WHERE id=?`, need().id, +body.party || 0);
+      else await app.run(`DELETE FROM hidden WHERE person_id=? AND party_id=?`, need().id, +body.party || 0);
+      return json(await state(app, me));
+    }
     if (path === 'party') {
       const r = body.noday ? await createIdea(app, { filmId: +body.film || null, title: body.title, kind: body.kind, note: body.note, person: need() }) : await createParty(app, { filmId: +body.film || null, title: body.title, kind: body.kind, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, person: need(), rep: body.rep });
       return json({ ...(await state(app, me)), created: r.party.id, sent: r.sent !== false, existed: !!r.existed, near: r.near?.title });
@@ -67,6 +72,7 @@ async function state(app, me) {
   const by = Map.groupBy(rs, (r) => r.party_id);
   const os = await app.all(`SELECT o.id, o.party_id, o.starts, o.tbd, v.person_id, pe.name FROM options o JOIN parties p ON p.id=o.party_id AND p.status='idea' AND p.poll_end IS NOT NULL
     LEFT JOIN votes v ON v.option_id=o.id LEFT JOIN people pe ON pe.id=v.person_id ORDER BY o.starts, pe.name`);
+  const away = new Set(me ? (await app.all(`SELECT party_id FROM hidden WHERE person_id=?`, me.id)).map((r) => r.party_id) : []);
   const polls = Map.groupBy(os, (o) => o.party_id);
   const optionsOf = (id) => [...Map.groupBy(polls.get(id) || [], (o) => o.id).values()].map((v) => {
     const l = local(v[0].starts, app.tz), who = v.filter((x) => x.person_id);
@@ -75,7 +81,7 @@ async function state(app, me) {
   const view = (p) => {
     const a = by.get(p.id) || [], idea = isIdea(p), l = idea ? {} : local(p.starts, app.tz);
     return {
-      id: p.id, title: p.title, base: p.base, rep: { days: p.rep_days, ep: p.ep, n: p.ep_n, last: p.ep_last }, starts: p.starts, ends: p.starts + duration(p), date: l.date || null, time: p.tbd ? null : l.time, tbd: !!p.tbd, idea, note: p.note, off: p.status === 'off',
+      id: p.id, title: p.title, base: p.base, rep: { days: p.rep_days, ep: p.ep, n: p.ep_n, last: p.ep_last }, starts: p.starts, ends: p.starts + duration(p), date: l.date || null, time: p.tbd ? null : l.time, tbd: !!p.tbd, idea, hidden: idea && away.has(p.id), note: p.note, off: p.status === 'off',
       film: filmOut(p.film), poster: p.film?.poster || p.poster, kind: p.kind, host: me ? p.hostname : null, edit: !!me && p.status !== 'off' && (idea || p.starts > app.now) && (!!me.admin || p.host === me.id),
       rhythm: rhythm(app, p) || null, poll: p.poll_end ? { ...(({ date, time }) => ({ date, time }))(local(p.poll_end, app.tz)), open: p.poll_end > app.now, options: optionsOf(p.id) } : null,
       mine: me ? a.find((r) => r.person_id === me.id)?.answer || null : null,
@@ -103,8 +109,11 @@ async function films(app, me, sp) {
   const tab = sp.get('tab') || 'gruppo', q = cut((sp.get('q') || '').trim(), 80), page = Math.min(50, Math.max(0, +sp.get('page') || 0));
   if (tab === 'gruppo' || tab === 'miei') {
     if (tab === 'miei' && !me) return { films: [], total: 0, more: false };
-    const { rows, total } = await catalog(app, { q, page, size: 40, person: me?.id || 0, mine: tab === 'miei', kind });
-    return { films: rows.map((f) => filmOut(f, me)), total, more: (page + 1) * 40 < total };
+    // Filtrare per persona equivale a vedere i nomi: solo per chi ha collegato il dispositivo.
+    const people = tab === 'gruppo' && me ? await wishPeople(app, kind) : [], want = new Set((sp.get('chi') || '').split(',').map(Number));
+    const who = people.filter((p) => want.has(p.id)).map((p) => p.id); // chi non c'è più si ignora
+    const { rows, total } = await catalog(app, { q, page, size: 40, person: me?.id || 0, mine: tab === 'miei', kind, who, all: sp.get('tutti') === '1' });
+    return { films: rows.map((f) => filmOut(f, me)), people: people.map((p) => ({ ...p, me: p.id === me.id })), who, total, more: (page + 1) * 40 < total };
   }
   const { list, more } = q ? { list: await searchAll(app, q, { kind }), more: false } : await popular(app, page + 1, kind);
   const js = JSON.stringify(list.map((f) => f.id));

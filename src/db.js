@@ -21,6 +21,8 @@ export const SCHEMA = [
   // Dispositivi in attesa di conferma, e link personali di account poi uniti
   `CREATE TABLE IF NOT EXISTS logins(code TEXT PRIMARY KEY, secret TEXT UNIQUE NOT NULL, person_id INTEGER, expires INTEGER NOT NULL, merge INTEGER)`,
   `CREATE TABLE IF NOT EXISTS old_tokens(token TEXT PRIMARY KEY, person_id INTEGER NOT NULL)`,
+  // Proposte che una persona non vuole più vedere nel suo elenco
+  `CREATE TABLE IF NOT EXISTS hidden(person_id INTEGER, party_id INTEGER, PRIMARY KEY(person_id,party_id)) WITHOUT ROWID`,
   // Post scritti a mano nel forum Discord, già visti dal bot
   `CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY, party_id INTEGER, checked INTEGER DEFAULT 0, said TEXT)`,
   `CREATE TABLE IF NOT EXISTS imports(id INTEGER PRIMARY KEY, person_id INTEGER, title TEXT, year INTEGER, failed INTEGER DEFAULT 0, UNIQUE(person_id,title,year))`,
@@ -38,13 +40,13 @@ let schemaOk = false;
 export async function ensureSchema(env) {
   if (schemaOk) return;
   const row = await env.DB.prepare(`SELECT v FROM kv WHERE k='schema'`).first().catch(() => null);
-  if (row?.v !== '11') {
+  if (row?.v !== '12') {
     if (row) for (const [table, cols] of Object.entries(ADDED)) for (const col of cols) {
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
     }
     // Da versioni molto vecchie le schede si rileggono tutte, poche al minuto: titoli in italiano e nomi leggibili.
     const again = +row?.v < 9 ? [`UPDATE films SET ready=0`] : [];
-    await env.DB.batch([...SCHEMA, ...again, `INSERT INTO kv VALUES('schema','11') ON CONFLICT(k) DO UPDATE SET v='11'`].map((s) => env.DB.prepare(s)));
+    await env.DB.batch([...SCHEMA, ...again, `INSERT INTO kv VALUES('schema','12') ON CONFLICT(k) DO UPDATE SET v='12'`].map((s) => env.DB.prepare(s)));
   }
   schemaOk = true;
 }
@@ -133,6 +135,8 @@ export async function mergePeople(app, a, b, ...extra) {
     app.q(`DELETE FROM seen WHERE person_id=?`, a),
     app.q(`UPDATE OR IGNORE imports SET person_id=? WHERE person_id=?`, b, a),
     app.q(`DELETE FROM imports WHERE person_id=?`, a),
+    app.q(`UPDATE OR IGNORE hidden SET person_id=? WHERE person_id=?`, b, a),
+    app.q(`DELETE FROM hidden WHERE person_id=?`, a),
     app.q(`UPDATE parties SET host=? WHERE host=?`, b, a),
     app.q(`UPDATE accounts SET person_id=? WHERE person_id=?`, b, a),
     app.q(`UPDATE people SET lb=COALESCE(lb,(SELECT lb FROM people WHERE id=?1)), lb_checked=0, lb_error=NULL, boss=MAX(COALESCE(boss,0), COALESCE((SELECT boss FROM people WHERE id=?1),0)) WHERE id=?2`, a, b),

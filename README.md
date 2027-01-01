@@ -80,9 +80,13 @@ Gli amministratori del sito si scelgono in `/setup`, alla voce "Amministratori d
 
 ## Proposte senza data
 
-In "Nuova serata" spunta "Il giorno è ancora da decidere": la proposta si pubblica subito. Il giorno si fissa dopo, da "Modifica", oppure si fa votare. Allo stesso modo si può togliere la data a una serata già fissata: torna tra le proposte e le risposte restano.
+In "Nuova serata" spunta "Il giorno è ancora da decidere": la proposta si pubblica subito. Il giorno si fissa dopo, da "Modifica", oppure si fa votare. Ognuno può nascondere dal proprio elenco le proposte che non gli interessano: restano sotto, in "proposte nascoste", e gli altri continuano a vederle. Se una proposta nascosta prende una data, torna visibile nel programma. La linguetta accanto al titolo chiude tutta la sezione su quel dispositivo.
+
+Allo stesso modo si può togliere la data a una serata già fissata: torna tra le proposte e le risposte restano.
 
 ## La pagina di un titolo
+
+Nella sezione "Del gruppo" ci sono i tag delle persone, col numero di titoli di ognuna: toccane uno o più per vedere solo i loro. Con almeno due persone puoi chiedere solo i titoli che hanno in comune. La scelta resta salvata su quel dispositivo; gli ospiti non vedono i tag.
 
 Nel catalogo tocca una locandina: si apre la pagina con trama, cast, trailer, chi è interessato e le serate in programma. Dal programma ci si arriva con "Trama e dettagli". Se la trama in italiano manca, è in inglese.
 

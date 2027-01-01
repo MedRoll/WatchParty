@@ -7,6 +7,7 @@
 - Avvisi: alla creazione, la mattina stessa (ore 10), circa 30 minuti prima, a ogni spostamento o annullamento.
 - Calendario online consultabile e abbonabile (Google, iPhone).
 - Catalogo unico per film, serie TV e anime, senza duplicati e con filtro per tipo. Per film: titolo, anno, durata in minuti, regista, attore 1, attore 2, nomi di chi è interessato (agli ospiti non collegati solo il numero). Per serie e anime: stagioni, episodi, minuti a episodio, chi l'ha creata, due attori.
+- Nel catalogo del gruppo si filtra per persona con i tag, anche più d'una, e volendo solo i titoli in comune. Solo per chi ha collegato il dispositivo.
 - Serie e anime hanno in tabella il numero TMDB negativo, perché TMDB numera film e serie separatamente.
 - Nessuna password Letterboxd e nessun download obbligatorio: nickname una volta, scelta dei film con un tocco, rimozione automatica dei film segnati nel diario (feed RSS pubblico).
 - Ora da decidere: il giorno si fissa subito, l'ora dopo, con avviso al gruppo.
@@ -17,6 +18,7 @@
 - Chi crea una serata o una proposta può modificarla in tutto fino all'inizio, e così gli amministratori; avviso al gruppo solo se cambiano titolo, giorno o ora.
 - Amministratori del sito: chi amministra il gruppo Telegram o il server Discord, più le persone scelte in /setup.
 - Una proposta si può pubblicare dal sito senza giorno ("Il giorno è ancora da decidere"); dalla modifica si fissa, oppure si toglie la data a una serata.
+- Ognuno nasconde per sé le singole proposte senza data (vale su tutti i suoi dispositivi, riappaiono se prendono una data) e può chiudere l'intera sezione con una linguetta (solo su quel dispositivo).
 - Ogni titolo ha la sua pagina (#scheda=numero TMDB) con trama, cast, trailer, chi è interessato e serate in programma. Trama in italiano, in inglese se manca. La leggono anche gli ospiti.
 - La pagina Visti si apre sull'ultimo anno con serate concluse.
 - Risposte: Mi interessa, Forse, No.

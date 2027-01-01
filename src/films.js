@@ -224,15 +224,25 @@ export async function setWish(app, person, filmId, on) {
   return { film, on: want, n: names.length, names };
 }
 
-/** Catalogo condiviso: ogni film una volta, dal più richiesto. */
-export async function catalog(app, { q = '', page = 0, size = 10, person = 0, mine = false, kind = '' } = {}) {
+/** Chi ha messo qualcosa nel catalogo, con quanti titoli del tipo scelto: dal più attivo. */
+export async function wishPeople(app, kind = '') {
+  const rows = await app.all(`SELECT p.id, p.name, SUM(?1='' OR f.kind=?1) n, (SELECT group_concat(DISTINCT platform) FROM accounts WHERE person_id=p.id) via
+    FROM wishes w JOIN people p ON p.id=w.person_id JOIN films f ON f.id=w.film_id GROUP BY p.id`, kind);
+  const twice = new Set(rows.map((r) => norm(r.name)).filter((x, i, l) => l.indexOf(x) !== i));
+  // Due persone con lo stesso nome si distinguono dalla piattaforma
+  return rows.sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'it'))
+    .map((r) => ({ id: r.id, n: r.n, name: twice.has(norm(r.name)) && { dc: 1, tg: 1 }[r.via] ? `${r.name} (${r.via === 'dc' ? 'Discord' : 'Telegram'})` : r.name }));
+}
+
+/** Catalogo condiviso: ogni film una volta, dal più richiesto. Con `who` solo i titoli di quelle persone (`all`: quelli che vogliono tutte). */
+export async function catalog(app, { q = '', page = 0, size = 10, person = 0, mine = false, kind = '', who = [], all = false } = {}) {
   const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
-  const rows = await app.all(`SELECT f.*, COUNT(*) n, MAX(w.person_id=?1) mine, COUNT(*) OVER() total
+  const rows = await app.all(`SELECT f.*, COUNT(*) n, MAX(w.person_id=?1) mine, SUM(w.person_id IN (SELECT value FROM json_each(?6))) k, COUNT(*) OVER() total
     FROM wishes w JOIN films f ON f.id=w.film_id
     WHERE (f.title LIKE ?2 ESCAPE '\\' OR f.original LIKE ?2 ESCAPE '\\' OR f.director LIKE ?2 ESCAPE '\\' OR f.actor1 LIKE ?2 ESCAPE '\\' OR f.actor2 LIKE ?2 ESCAPE '\\') AND (?5='' OR f.kind=?5)
-    GROUP BY f.id ${mine ? 'HAVING mine=1' : ''} ORDER BY n DESC, f.title LIMIT ?3 OFFSET ?4`, person, like, size, page * size, kind);
-  const who = await wishers(app, rows.map((f) => f.id));
-  return { rows: rows.map((f) => ({ ...f, names: who.get(f.id) || [] })), total: rows[0]?.total || 0 };
+    GROUP BY f.id HAVING k>=?7 ${mine ? 'AND mine=1' : ''} ORDER BY k DESC, n DESC, f.title LIMIT ?3 OFFSET ?4`, person, like, size, page * size, kind, JSON.stringify(who), all ? who.length : Math.min(1, who.length));
+  const names = await wishers(app, rows.map((f) => f.id));
+  return { rows: rows.map((f) => ({ ...f, names: names.get(f.id) || [] })), total: rows[0]?.total || 0 };
 }
 
 /** Nome completo, per scegliere senza confondere un film con una serie: "Fargo (2014, serie TV)" */

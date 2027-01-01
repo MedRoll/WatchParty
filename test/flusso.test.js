@@ -232,7 +232,7 @@ test('aggiornamento: il database già in uso conserva le serate', async () => {
     const old = SCHEMA.map((x) => x.replace(/, tbd INTEGER DEFAULT 0, dc_chan[^)]*checked INTEGER DEFAULT 0/, '').replace(', src TEXT', '').replace(', boss INTEGER DEFAULT 0', '').replace(', merge INTEGER', '')); assert.notDeepEqual(old, SCHEMA);
     await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
     const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
-    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '11');
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '12');
   } finally { await w2.mf.dispose(); }
 });
 
@@ -807,3 +807,36 @@ test('post CALENDARIO: un solo messaggio col programma, aggiornato in silenzio',
   c = await w2.since(() => setup({ action: 'board', on: false })); assert.ok(c.some((x) => x.method === 'DELETE' && x.path.includes(two.id)));
   c = await w2.since(() => w2.tick()); assert.ok(!c.some((x) => x.path.includes(two.id))); assert.equal((await setup({})).discord.forum.boardOff, true);
 }, false));
+
+test('catalogo filtrato per persone: di almeno una, o in comune', w2do('82000', async (w2) => {
+  for (const u of [10, 20, 30]) await w2.cmd(u, 'calendario');
+  const [a, b, c] = await Promise.all([10, 20, 30].map((u) => w2.token('dc', u))), wish = (t, film) => w2.api('wish', t, { film, on: true });
+  await wish(a, 348); await wish(a, 603); await wish(b, 348); await wish(b, -73223); await wish(c, 679);
+  const all = await w2.api('films?tab=gruppo', a), id = async (u) => (await row1(w2, `SELECT person_id p FROM accounts WHERE pid='${u}'`)).p, [A, B, C] = [await id(10), await id(20), await id(30)];
+  assert.equal(all.total, 4); assert.deepEqual(all.people.map((p) => [p.id, p.n, p.me]).sort(), [[A, 2, true], [B, 2, false], [C, 1, false]].sort()); assert.deepEqual(all.who, []);
+  const get = async (q, t = a) => { const r = await w2.api('films?tab=gruppo' + q, t); assert.equal(r.total, r.films.length); return r.films.map((f) => f.id); };
+  assert.deepEqual((await get('&chi=' + B)).sort(), [-73223, 348].sort());
+  assert.deepEqual(await get(`&chi=${B},${C}`), [348, 679, -73223].sort((x, y) => (x === 348 ? -1 : y === 348 ? 1 : 0) || (x === 679 ? -1 : 1)));
+  const ab = await get(`&chi=${A},${B}`); assert.equal(ab[0], 348, 'prima i titoli voluti da entrambi'); assert.equal(ab.length, 3);
+  assert.deepEqual(await get(`&chi=${A},${B}&tutti=1`), [348]); assert.deepEqual(await get(`&chi=${A},${C}&tutti=1`), []);
+  assert.deepEqual(await get(`&chi=${B}&tipo=anime`), [-73223]); assert.deepEqual(await get(`&chi=${A}&q=matrix`), [603]);
+  const f = (await w2.api('films?tab=gruppo&chi=' + B, a)).films.find((x) => x.id === 348); assert.deepEqual([f.n, f.names.length, f.mine], [2, 2, true], 'gli interessati restano tutti');
+  assert.equal((await w2.api('films?tab=gruppo&tipo=anime', a)).people.find((p) => p.id === C).n, 0);
+  // persone che non ci sono più, valori strani, ospiti: nessun filtro e nessun nome
+  for (const x of ['9999', 'abc', "1' OR 1", '']) assert.equal((await get('&chi=' + encodeURIComponent(x))).length, 4, x);
+  const g = await w2.api('films?tab=gruppo&chi=' + B, ''); assert.equal(g.total, 4); assert.deepEqual(g.people, []); assert.deepEqual(g.who, []);
+  assert.deepEqual((await w2.api('films?tab=miei&chi=' + B, a)).films.length, 2);
+}));
+
+test('nascondere una proposta vale solo per chi la nasconde', w2do('82000', async (w2) => {
+  for (const u of [10, 20]) await w2.cmd(u, 'calendario'); await w2.tgMsg(3, '/serate');
+  const a = await w2.token('dc', 10), b = await w2.token('dc', 20), tg = await w2.token('tg', 3);
+  const id = (await w2.api('party', a, { film: 348, noday: true })).created, hid = async (t) => { const s = await w2.api('state', t); return [...s.ideas, ...s.parties].find((p) => p.id === id).hidden; };
+  const c = await w2.since(() => w2.api('hide', b, { party: id, on: true })); assert.ok(!c.some((x) => x.host === 'discord.com' || x.host === 'api.telegram.org'), 'nessuno viene avvisato');
+  await w2.api('hide', b, { party: id, on: true }); assert.deepEqual([await hid(b), await hid(a), await hid('')], [true, false, false]);
+  assert.match((await w2.api('hide', null, { party: id, on: true })).error, /collega/); assert.ok(!(await w2.api('hide', b, { party: 999, on: true })).error);
+  await w2.api('move', a, { party: id, date: day(3), time: '21:00' }); assert.equal(await hid(b), false, 'con una data torna visibile');
+  await w2.api('edit', a, { party: id, noday: true }); assert.equal(await hid(b), true); await w2.api('hide', b, { party: id, on: false }); assert.equal(await hid(b), false);
+  // unendo gli account la scelta resta
+  await w2.api('hide', b, { party: id, on: true }); const l = await w2.api('login', tg, { merge: true }); await w2.dc(20, 3, { custom_id: 'u:' + l.code }); assert.equal(await hid(tg), true);
+}));

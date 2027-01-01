@@ -77,7 +77,7 @@ function draw() {
   $('join').hidden = !other; $('join').textContent = `Unisci il tuo account ${other}`;
   $('who').hidden = !S.me; if (S.me) $('who').firstElementChild.textContent = `Collegato come ${S.me.name}${S.me.admin ? ', amministratore del sito' : ''}.`;
   $('new').hidden = !S.me;
-  if (!all().some((p) => p.id === sel && !p.off)) sel = coming()[0]?.id ?? S.ideas[0]?.id ?? null;
+  if (!all().some((p) => p.id === sel && !p.off)) sel = coming()[0]?.id ?? S.ideas.find((p) => !p.hidden)?.id ?? null;
   drawHero(); fitTitle(); drawRows(); drawMonth();
 }
 function select(id, scroll = true) {
@@ -126,7 +126,7 @@ function drawHero() {
       el('button', { 'aria-pressed': String(p.mine === k), onclick: () => act(() => api('rsvp', { party: p.id, answer: k })) }, x))),
     el('p', { class: 'who' }, over ? 'Serata conclusa. ' : '', line || (over ? '' : 'Ancora nessuna risposta')),
     p.host && el('p', { class: 'by' }, `${p.idea ? 'Proposta da' : 'Organizza'} ${p.host}`),
-    p.edit && el('p', { class: 'own' }, p.poll && el('button', { class: 'link', onclick: () => closeVote(p) }, 'Chiudi la votazione'), p.idea && !p.poll && el('button', { class: 'link', onclick: () => openVote(p) }, 'Fai votare la data'), (p.idea || p.tbd) && el('button', { class: 'link', onclick: () => openMove(p) }, p.idea ? 'Fissa la data' : 'Fissa l\'ora'), el('button', { class: 'link', onclick: () => openEdit(p) }, 'Modifica'), el('button', { class: 'link', onclick: () => openCancel(p) }, p.idea ? 'Ritira la proposta' : 'Annulla'))),
+    (p.edit || (p.idea && S.me)) && el('p', { class: 'own' }, ...(p.edit ? [p.poll && el('button', { class: 'link', onclick: () => closeVote(p) }, 'Chiudi la votazione'), p.idea && !p.poll && el('button', { class: 'link', onclick: () => openVote(p) }, 'Fai votare la data'), (p.idea || p.tbd) && el('button', { class: 'link', onclick: () => openMove(p) }, p.idea ? 'Fissa la data' : 'Fissa l\'ora'), el('button', { class: 'link', onclick: () => openEdit(p) }, 'Modifica'), el('button', { class: 'link', onclick: () => openCancel(p) }, p.idea ? 'Ritira la proposta' : 'Annulla')] : []), hideBtn(p, 'link'))),
   (artOf(p).poster && sheetLink(f?.id, { class: 'art', tabindex: -1, 'aria-hidden': 'true' }, poster(artOf(p), 'w500'))) || '');
 }
 /** Un pulsante per ogni giorno possibile: se ne possono scegliere quanti se ne vuole. */
@@ -138,11 +138,24 @@ function pollBox(p) {
       return S.me && p.poll.open ? el('button', { class: 'opt', 'aria-pressed': String(o.mine), 'aria-label': `${fmt(o.date, { weekday: 'long', day: 'numeric', month: 'long' })}, ${o.time || 'ora da decidere'}: ${o.n} voti${o.mine ? ', hai votato' : ''}`, onclick: () => act(() => api('vote', { option: o.id })) }, inner) : el('div', { class: 'opt' }, inner);
     }));
 }
+/** Toglie una proposta dal proprio elenco, o ce la rimette: gli altri continuano a vederla. */
+function hideBtn(p, cls) {
+  return p.idea && S.me && el('button', { class: cls, 'aria-label': `${p.hidden ? 'Mostra di nuovo' : 'Nascondi'} ${nameOf(p)}`, onclick: () => act(async () => {
+    const s = await api('hide', { party: p.id, on: !p.hidden }); if (!p.hidden && sel === p.id) sel = null;
+    toast(p.hidden ? 'Di nuovo nel tuo elenco.' : 'Nascosta solo per te. La ritrovi sotto le proposte.'); return s;
+  }) }, p.hidden ? 'Mostra di nuovo' : 'Nascondi');
+}
+$('ideast').onclick = () => { store.set('wp_ideas', store.get('wp_ideas') === 'chiuse' ? '' : 'chiuse'); drawRows(); };
 function drawRows() {
   $('rows').replaceChildren(...coming().filter((p) => p.id !== sel).map(row));
-  const props = S.ideas.filter((p) => p.id !== sel);
+  const props = S.ideas.filter((p) => p.id !== sel), seen = props.filter((p) => !p.hidden), gone = props.filter((p) => p.hidden), shut = store.get('wp_ideas') === 'chiuse';
   $('ideas').hidden = !props.length;
-  $('ideas').lastElementChild.replaceChildren(...props.map(row));
+  $('ideast').setAttribute('aria-expanded', String(!shut)); $('ideast').lastElementChild.textContent = shut ? `Mostra${seen.length ? ` (${seen.length})` : ''}` : 'Nascondi';
+  const list = $('ideasl'), more = list.querySelector('details'); list.hidden = shut;
+  list.firstElementChild.replaceChildren(...seen.map(row));
+  more.hidden = !gone.length; if (!gone.length) more.open = false;
+  more.firstElementChild.textContent = num(gone.length, 'proposta nascosta', 'proposte nascoste');
+  more.lastElementChild.replaceChildren(...gone.map((p) => el('p', {}, el('button', { class: 'link', onclick: () => select(p.id) }, nameOf(p)), hideBtn(p, 'link'))));
   const off = S.parties.filter((p) => p.off), o = $('off');
   o.hidden = !off.length;
   o.firstElementChild.textContent = off.length === 1 ? '1 serata annullata' : `${off.length} serate annullate`;
@@ -156,7 +169,7 @@ function row(p) {
     !p.idea && el('p', { class: 'd' }, el('b', {}, String(+p.date.slice(8))), el('span', {}, fmt(p.date, { weekday: 'short' }) + (far ? ' ' + fmt(p.date, { month: 'short' }) : ''))),
     (artOf(p).poster && sheetLink(f?.id, { class: 'art', tabindex: -1, 'aria-hidden': 'true' }, poster(artOf(p), 'w185'))) || el('span', { class: 'nop', 'aria-hidden': 'true' }, nameOf(p)[0]),
     el('div', { class: 'x' }, el('h2', {}, el('button', { onclick: () => select(p.id) }, nameOf(p))), el('p', {}, facts), el('p', { class: 'n' }, (n ? wants(n, p.names?.yes) : 'Nessuna risposta') + (p.poll ? ', votazione aperta' : p.idea && p.host ? `, proposta da ${p.host}` : '')),
-      p.edit && el('button', { class: 'link mod', 'aria-label': `Modifica ${nameOf(p)}`, onclick: () => openEdit(p) }, 'Modifica')),
+      (p.edit || (p.idea && S.me)) && el('div', { class: 'mods' }, p.edit && el('button', { class: 'link mod', 'aria-label': `Modifica ${nameOf(p)}`, onclick: () => openEdit(p) }, 'Modifica'), hideBtn(p, 'link mod'))),
     el('div', { class: 'y' }, !p.idea && el('p', { class: 't' + (p.tbd ? ' tbd' : '') }, p.tbd ? 'Ora da decidere' : p.time),
       S.me && el('button', { class: 'ans' + (p.mine === 'yes' && !p.poll ? ' si' : ''), 'aria-label': `${nameOf(p)}: ${p.mine ? 'hai risposto ' + ANS[p.mine] + ', cambia' : 'rispondi'}`, onclick: () => { select(p.id); $('hero').querySelector('.rsvp button, .opt')?.focus({ preventScroll: true }); } }, p.poll ? 'Vota' : p.mine ? ANS[p.mine] : 'Rispondi')));
 }
@@ -331,6 +344,8 @@ $('scopy').onclick = async () => { try { await navigator.clipboard.writeText('ht
 
 // ---- Film ----
 let tab = 'gruppo', tipo = '', page = 0, fseq = 0;
+let people = [], chi = (store.get('wp_chi') || '').split(',').map(Number).filter(Boolean), tutti = store.get('wp_tutti') === '1', wide = false; // filtro per persona
+const someone = () => tab === 'gruppo' && !!S?.me && chi.length > 0;
 const WHAT = { '': 'titolo', film: 'film', serie: 'serie TV', anime: 'anime' };
 async function loadFilms(more) {
   const my = ++fseq, q = $('q').value.trim(); page = more ? page + 1 : 0;
@@ -338,18 +353,44 @@ async function loadFilms(more) {
   for (const b of document.querySelectorAll('[data-tipo]')) b.setAttribute('aria-pressed', String(b.dataset.tipo === tipo));
   $('q').placeholder = tab === 'popolari' ? { '': 'Cerca film, serie e anime', film: 'Cerca tra tutti i film', serie: 'Cerca tra tutte le serie TV', anime: 'Cerca tra tutti gli anime' }[tipo] : 'Titolo, regista o attore';
   $('imp').hidden = !S?.me || !['', 'film'].includes(tipo);
+  drawPeople();
   if (tab === 'miei' && !S?.me) { $('shelf').replaceChildren(); $('more').hidden = true; $('fhint').replaceChildren('Qui trovi quello che hai già scelto, appena colleghi questo dispositivo. ', el('button', { class: 'link', onclick: () => openLink() }, 'Collega ora')); return; }
   try {
-    const r = await api(`films?tab=${tab}&tipo=${tipo}&page=${page}&q=${encodeURIComponent(q)}`);
+    const r = await api(`films?tab=${tab}&tipo=${tipo}&page=${page}&q=${encodeURIComponent(q)}${someone() ? `&chi=${chi}${tutti && chi.length > 1 ? '&tutti=1' : ''}` : ''}`);
     if (my !== fseq) return;
+    if (tab === 'gruppo' && S?.me) { people = r.people; if (chi.length) chi = chi.filter((x) => r.who.includes(x)); drawPeople(); }
     if (!more) cards.clear();
     const list = r.films.map(card);
     if (more) $('shelf').append(...list); else $('shelf').replaceChildren(...list);
     $('more').hidden = !r.more;
-    $('fhint').textContent = r.films.length || more ? `Tocca una locandina per leggere la trama. Con "Voglio vederlo" aggiungi il titolo alla tua lista${S?.me ? ', e con un altro tocco lo togli' : ': la prima volta ti chiedo di collegare questo dispositivo'}.`
+    $('fhint').textContent = someone() ? whoHint(r.total, q) : r.films.length || more ? `Tocca una locandina per leggere la trama. Con "Voglio vederlo" aggiungi il titolo alla tua lista${S?.me ? ', e con un altro tocco lo togli' : ': la prima volta ti chiedo di collegare questo dispositivo'}.`
       : q ? (tab === 'popolari' ? 'Nessun risultato.' : 'Qui non c\'è. Prova a cercarlo in Popolari: la ricerca guarda dappertutto.')
         : tab === 'miei' ? `Non hai ancora scelto ${tipo === 'serie' ? 'nessuna serie TV' : 'nessun ' + WHAT[tipo]}. Apri Popolari e scegli cosa vuoi vedere.` : `Nel catalogo del gruppo non c'è ancora ${tipo === 'serie' ? 'nessuna serie TV' : 'nessun ' + WHAT[tipo]}. Apri Popolari e scegli.`;
   } catch (e) { if (my === fseq) $('fhint').textContent = e.message; }
+}
+/** I tag delle persone: uno o più, e con almeno due si può chiedere solo quello che hanno in comune. */
+const personName = (p) => (p.me ? 'Tu' : p.name);
+function setWho(ids, all = tutti) { chi = ids; tutti = all; store.set('wp_chi', chi.join()); store.set('wp_tutti', all ? '1' : ''); loadFilms(); }
+function drawPeople() {
+  const box = $('people'), held = box.contains(document.activeElement) && document.activeElement.dataset.k;
+  box.hidden = tab !== 'gruppo' || !S?.me || people.length < 2;
+  if (box.hidden) return;
+  // Si parte dai più attivi; chi è scelto resta sempre in vista.
+  const top = innerWidth <= 700 ? 6 : 12, few = people.length <= top + 2, shown = people.filter((p, i) => wide || few || i < top || chi.includes(p.id));
+  box.replaceChildren(
+    el('div', { class: 'tags', role: 'group', 'aria-label': 'Di chi' }, el('span', { class: 'of', 'aria-hidden': 'true' }, 'Di chi'),
+      shown.map((p) => { const on = chi.includes(p.id); return el('button', { class: 'tag', 'data-k': 'p' + p.id, 'aria-pressed': String(on), 'aria-label': `${personName(p)}, ${num(p.n, 'titolo', 'titoli')}`, onclick: () => setWho(on ? chi.filter((x) => x !== p.id) : [...chi, p.id]) }, el('span', {}, personName(p)), el('small', {}, String(p.n))); }),
+      !few && el('button', { class: 'link', 'data-k': 'wide', 'aria-expanded': String(wide), onclick: () => { wide = !wide; drawPeople(); } }, wide ? 'Mostra meno persone' : `Altre ${people.length - shown.length}`)),
+    chi.length > 0 ? el('div', { class: 'both' },
+      chi.length > 1 && el('label', { class: 'check' }, el('input', { type: 'checkbox', 'data-k': 'all', checked: tutti, onchange: (e) => setWho(chi, e.target.checked) }), 'Solo i titoli che hanno in comune'),
+      el('button', { class: 'link', 'data-k': 'none', onclick: () => setWho([]) }, 'Mostra tutti')) : '');
+  if (held) box.querySelector(`[data-k="${held}"]`)?.focus({ preventScroll: true });
+}
+function whoHint(n, q) {
+  const l = people.filter((p) => chi.includes(p.id)).map((p) => (p.me ? 'te' : p.name)), names = l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l.at(-1)}` : l[0];
+  const both = tutti && l.length > 1, what = tipo === 'film' ? ['film', 'film'] : ['titolo', 'titoli'];
+  if (!n) return `${both ? `Niente in comune tra ${names}` : `Niente da mostrare per ${names}`}${q ? ' con questa ricerca' : tipo ? ' in questa sezione' : ''}.`;
+  return `${num(n, ...what)} ${both ? `in comune tra ${names}` : `di ${names}`}.${l.length > 1 && !both ? ' Prima quelli scelti da più di loro.' : ''}`;
 }
 const cards = new Map(); // schede ora nel catalogo: id -> elemento
 function card(f) {
