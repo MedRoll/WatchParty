@@ -18,6 +18,11 @@ const tv = (id, lang) => { const { by, cast, en, len, s, e, status, enName, ...t
 const EN = { 679: 'Aliens', 603: 'The Matrix' };
 const film = (id, lang) => { const f = FILMS[id]; return { id: +id, title: (lang !== 'it-IT' && EN[id]) || f[0], original_title: f[1], release_date: f[2], poster_path: f[6], popularity: f[7] }; };
 
+// Trame: Matrix solo in inglese, Parasite per niente, come capita su TMDB
+const PLOT = { 348: { 'it-IT': 'L\'equipaggio della Nostromo riceve un segnale da un pianeta sconosciuto e porta a bordo qualcosa che non doveva.' }, 603: { 'en-US': 'A hacker learns the truth about his reality.' }, '-73223': { 'it-IT': 'Asta e Yuno sognano di diventare Imperatore Magico.' } };
+const more = (id, lang) => ({ overview: PLOT[id]?.[lang] || '', videos: { results: +id === 348 ? [{ site: 'YouTube', type: 'Clip', key: 'no', iso_639_1: 'it' }, { site: 'YouTube', type: 'Trailer', key: 'en1', iso_639_1: 'en' }, { site: 'YouTube', type: 'Trailer', key: 'it1', iso_639_1: 'it' }] : [] } });
+const role = (n) => ({ 'Sigourney Weaver': 'Ripley', 'Tom Skerritt': 'Dallas' })[n];
+
 export async function makeWorld({ vars = {} } = {}) {
   const calls = [], down = new Set(), members = { 1: 'creator', 2: 'member', 3: 'member' };
   let msg = 100, endpoint = null;
@@ -46,12 +51,12 @@ export async function makeWorld({ vars = {} } = {}) {
       }
       if (u.pathname.endsWith('/discover/tv')) return J({ results: Object.keys(TV).map((id) => tv(id, lang)).filter((t) => (u.searchParams.get('with_original_language') === 'ja') === (t.original_language === 'ja')) });
       const show = u.pathname.match(/\/tv\/(\d+)$/)?.[1];
-      if (show) { const t = TV[show]; return t ? J({ ...tv(show, lang), genre_ids: undefined, genres: t.genre_ids.map((id) => ({ id })), created_by: t.by.map((name) => ({ name })), episode_run_time: [], last_episode_to_air: { runtime: t.len }, number_of_seasons: t.s, number_of_episodes: t.e, status: t.status, credits: { cast: ((lang !== 'it-IT' && t.en) || t.cast).map((name, order) => ({ name, order })) } }) : J({}, 404); }
+      if (show) { const t = TV[show]; return t ? J({ ...tv(show, lang), ...more('-' + show, lang), genre_ids: undefined, genres: t.genre_ids.map((id) => ({ id, name: { 16: 'Animazione', 80: 'Crime' }[id] })), created_by: t.by.map((name) => ({ name })), episode_run_time: [], last_episode_to_air: { runtime: t.len }, number_of_seasons: t.s, number_of_episodes: t.e, status: t.status, credits: { cast: ((lang !== 'it-IT' && t.en) || t.cast).map((name, order) => ({ name, order })) } }) : J({}, 404); }
       if (u.pathname.endsWith('/discover/movie')) return J({ results: Object.keys(FILMS).map((id) => film(id, lang)) });
       if (u.pathname.includes('/find/')) return J({ movie_results: [film(348)] });
       const id = u.pathname.split('/').pop(), f = FILMS[id];
       if (!f) return J({}, 404);
-      return J({ ...film(id, lang), runtime: f[3], credits: { crew: f[4].map((name) => ({ job: 'Director', name })), cast: f[5].map((name, order) => ({ name, order })).reverse() } });
+      return J({ ...film(id, lang), ...more(id, lang), genres: [{ id: 27, name: 'Horror' }], runtime: f[3], credits: { crew: f[4].map((name) => ({ job: 'Director', name })), cast: f[5].map((name, order) => ({ name, order, character: role(name) })).reverse() } });
     }
     if (host === 'letterboxd.com') {
       if (u.pathname.startsWith('/nessuno')) return new Response('no', { status: 404 });

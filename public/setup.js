@@ -33,10 +33,21 @@ function draw(d) {
         D.forum.last?.error && bad(`Ultimo controllo non riuscito: ${D.forum.last.error}. Di solito manca al bot l'accesso al canale o il permesso "Leggere la cronologia dei messaggi".`),
         !D.forum.reads && bad('Il bot vede i titoli dei post ma non il testo, quindi non può riconoscere le date scritte dentro. Nel Developer Portal, sezione Bot, attiva "Message Content Intent" e premi Ricontrolla.'),
         el('button', { class: 'btn', onclick: () => run({ action: 'sync' }) }, 'Controlla ora'))]),
+    s('Amministratori del sito', adminForm(d.people)),
     s('Letterboxd', el('p', {}, `Profili collegati: ${d.letterboxd.linked}.`), d.letterboxd.errors > 0 && bad(`Ultimo controllo non riuscito per ${d.letterboxd.errors}: ${d.letterboxd.error}. Il bot riprova ogni giorno.`)),
     s('Prova', el('p', {}, 'Manda un messaggio di prova dove arriveranno gli annunci.'), el('button', { class: 'btn main', onclick: () => run({ action: 'test' }, (r) => { $('tres').textContent = `Discord: ${r.test.discord}. Telegram: ${r.test.telegram}.`; }) }, 'Manda la prova'), el('p', { id: 'tres', role: 'status' }),
       d.lastError && el('p', {}, `Ultimo problema, il ${new Date(d.lastError.at * 1000).toLocaleString('it-IT')} (${d.lastError.where}): ${d.lastError.msg}`)),
     s('Sito del gruppo', el('p', {}, 'Il calendario che vedono tutti: ', el('a', { href: d.base }, d.base))));
+}
+/** Chi può modificare anche le serate degli altri. */
+function adminForm(people) {
+  const where = (p) => (p.via || '').split(',').map((v) => ({ dc: 'Discord', tg: 'Telegram' })[v]).filter(Boolean).join(' e '), full = (p) => `${p.name} (${where(p)})`;
+  const set = (id, on) => run({ action: 'admin', person: id, on }, () => { $('toast').textContent = on ? 'Amministratore aggiunto.' : 'Amministratore tolto.'; setTimeout(() => { $('toast').textContent = ''; }, 4000); });
+  const has = people.filter((p) => p.auto || p.boss), rest = people.filter((p) => !p.auto && !p.boss);
+  const pick = el('select', {}, el('option', { value: '' }, 'Scegli una persona'), rest.map((p) => el('option', { value: p.id }, full(p))));
+  return [el('p', {}, 'Possono modificare, spostare e annullare qualsiasi serata o proposta. Gli altri solo quelle create da loro. Chi amministra il gruppo Telegram o il server Discord lo è in automatico, da quando usa il bot.'),
+    has.length > 0 && el('ul', { class: 'bosses' }, has.map((p) => el('li', {}, el('span', {}, full(p)), p.auto ? el('small', {}, 'in automatico') : el('button', { class: 'link', 'aria-label': `Togli ${p.name}`, onclick: () => set(p.id, false) }, 'Togli')))),
+    rest.length > 0 && el('label', {}, 'Aggiungi un amministratore', pick), rest.length > 0 && el('button', { class: 'btn', onclick: () => pick.value && set(+pick.value, true) }, 'Aggiungi')];
 }
 function discordForm(D) {
   const c = D.chosen, sel = (label, opts, value) => { const x = el('select', {}, opts.map(([v, t]) => el('option', { value: v, selected: v === value }, t))); return { x, node: el('label', {}, label, x) }; };

@@ -2,7 +2,7 @@ import { randomHex, UserError } from './util.js';
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT)`,
-  `CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, token TEXT UNIQUE NOT NULL, lb TEXT, lb_checked INTEGER DEFAULT 0, lb_error TEXT)`,
+  `CREATE TABLE IF NOT EXISTS people(id INTEGER PRIMARY KEY, name TEXT NOT NULL, token TEXT UNIQUE NOT NULL, lb TEXT, lb_checked INTEGER DEFAULT 0, lb_error TEXT, boss INTEGER DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS accounts(platform TEXT, pid TEXT, person_id INTEGER NOT NULL, name TEXT, admin INTEGER DEFAULT 0, member_until INTEGER DEFAULT 0, PRIMARY KEY(platform,pid))`,
   `CREATE INDEX IF NOT EXISTS accounts_person ON accounts(person_id)`,
   `CREATE TABLE IF NOT EXISTS films(id INTEGER PRIMARY KEY, title TEXT NOT NULL, original TEXT, year INTEGER, runtime INTEGER, director TEXT, actor1 TEXT, actor2 TEXT, poster TEXT, ready INTEGER DEFAULT 0, kind TEXT DEFAULT 'film', seasons INTEGER, episodes INTEGER, over INTEGER DEFAULT 0)`,
@@ -30,19 +30,20 @@ export const SCHEMA = [
 const ADDED = {
   parties: ['tbd INTEGER DEFAULT 0', 'dc_chan TEXT', 'kind TEXT', 'poster TEXT', 'poll_end INTEGER', 'rep_days INTEGER', 'rep_at INTEGER', 'ep INTEGER', 'ep_n INTEGER', 'ep_last INTEGER', 'r_vote INTEGER DEFAULT 0', 'checked INTEGER DEFAULT 0'],
   rsvps: ['src TEXT'],
+  people: ['boss INTEGER DEFAULT 0'], // amministratore scelto dalla pagina di configurazione
   films: ["kind TEXT DEFAULT 'film'", 'seasons INTEGER', 'episodes INTEGER', 'over INTEGER DEFAULT 0'],
 };
 let schemaOk = false;
 export async function ensureSchema(env) {
   if (schemaOk) return;
   const row = await env.DB.prepare(`SELECT v FROM kv WHERE k='schema'`).first().catch(() => null);
-  if (row?.v !== '9') {
+  if (row?.v !== '10') {
     if (row) for (const [table, cols] of Object.entries(ADDED)) for (const col of cols) {
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
     }
-    // Le schede si rileggono tutte, poche al minuto: titoli in italiano e nomi leggibili anche per i film giapponesi, greci...
-    const again = `UPDATE films SET ready=0`;
-    await env.DB.batch([...SCHEMA, again, `INSERT INTO kv VALUES('schema','9') ON CONFLICT(k) DO UPDATE SET v='9'`].map((s) => env.DB.prepare(s)));
+    // Da versioni molto vecchie le schede si rileggono tutte, poche al minuto: titoli in italiano e nomi leggibili.
+    const again = +row?.v < 9 ? [`UPDATE films SET ready=0`] : [];
+    await env.DB.batch([...SCHEMA, ...again, `INSERT INTO kv VALUES('schema','10') ON CONFLICT(k) DO UPDATE SET v='10'`].map((s) => env.DB.prepare(s)));
   }
   schemaOk = true;
 }
@@ -90,7 +91,7 @@ export async function personFor(app, platform, pid, name, admin) {
     ]);
     p.name = name; p.admin = (admin ?? p.admin) ? 1 : 0;
   }
-  return p;
+  return { ...p, admin: p.admin || p.boss ? 1 : 0 };
 }
 
 /** Come personFor, ma per molti account Discord insieme: poche query, per i limiti del piano gratuito. */
@@ -111,7 +112,7 @@ export async function peopleFor(app, users) {
 }
 
 export const personByToken = (app, token) => token ? app.one(
-  `SELECT p.*, COALESCE((SELECT MAX(admin) FROM accounts WHERE person_id=p.id),0) admin FROM people p WHERE p.token=?1 OR p.id=(SELECT person_id FROM old_tokens WHERE token=?1)`, token) : null;
+  `SELECT p.*, MAX(COALESCE(p.boss,0), COALESCE((SELECT MAX(admin) FROM accounts WHERE person_id=p.id),0)) admin FROM people p WHERE p.token=?1 OR p.id=(SELECT person_id FROM old_tokens WHERE token=?1)`, token) : null;
 
 /** Associa il nickname; se la stessa persona usa anche l'altra piattaforma, unisce i due account. */
 export async function setNickname(app, person, nick, platform) {
@@ -136,7 +137,7 @@ export async function setNickname(app, person, nick, platform) {
     app.q(`DELETE FROM imports WHERE person_id=?`, a),
     app.q(`UPDATE parties SET host=? WHERE host=?`, b, a),
     app.q(`UPDATE accounts SET person_id=? WHERE person_id=?`, b, a),
-    app.q(`UPDATE people SET lb_checked=0, lb_error=NULL WHERE id=?`, b),
+    app.q(`UPDATE people SET lb_checked=0, lb_error=NULL, boss=MAX(COALESCE(boss,0), COALESCE((SELECT boss FROM people WHERE id=?),0)) WHERE id=?`, a, b),
     app.q(`UPDATE logins SET person_id=? WHERE person_id=?`, b, a),
     // I dispositivi già collegati col vecchio link restano collegati
     app.q(`UPDATE old_tokens SET person_id=? WHERE person_id=?`, b, a),

@@ -1,12 +1,12 @@
 import { UserError, json, cut } from './util.js';
 import { TBD, addDays, local } from './time.js';
 import { personByToken, logError } from './db.js';
-import { catalog, factLine, fillDetails, filmFacts, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish, wishers } from './films.js';
+import { catalog, factLine, fillDetails, filmFacts, filmSheet, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish, wishers } from './films.js';
 import { openPoll, closePoll, vote } from './polls.js';
 import { archive, rate } from './archive.js';
 import { checkLogin, openLogin } from './login.js';
 import { editParty } from './edit.js';
-import { answer, between, cancelParty, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards, rhythm } from './parties.js';
+import { answer, between, cancelParty, createIdea, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards, rhythm } from './parties.js';
 
 /** I nomi di chi è interessato li vede solo chi ha collegato il dispositivo; gli ospiti vedono il numero. */
 const filmOut = (f, me) => f && { names: me && f.names ? f.names : null, id: f.id, title: f.title, year: f.year, runtime: f.runtime, director: f.director, actor1: f.actor1, actor2: f.actor2, poster: f.poster, n: f.n, mine: !!f.mine, ready: f.ready !== 0, kind: f.kind || 'film', seasons: f.seasons, episodes: f.episodes, over: !!f.over };
@@ -21,6 +21,7 @@ export async function handleApi(app, req, url) {
     if (path === 'state') return json(await state(app, me));
     if (path === 'archive') return json(await archive(app, me, +url.searchParams.get('year')));
     if (path === 'film') { need(); return json({ film: filmOut(await getFilm(app, +url.searchParams.get('id'), { fresh: true })) }); }
+    if (path === 'scheda') return json({ film: await sheet(app, me, +url.searchParams.get('id')) });
     if (path === 'films') return json(await films(app, me, url.searchParams));
     if (req.method !== 'POST') return json({ error: 'Pagina non trovata.' }, 404);
     if (path === 'login') return json(await openLogin(app));
@@ -28,12 +29,12 @@ export async function handleApi(app, req, url) {
     if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, names: r.names, n: r.n, mine: r.on, ready: 1 }, me) }); }
     if (path === 'rsvp') { const p = await answer(app, +body.party, need(), body.answer); app.wait(refreshCards(app, p)); return json(await state(app, me)); }
     if (path === 'party') {
-      const r = await createParty(app, { filmId: +body.film || null, title: body.title, kind: body.kind, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, person: need(), rep: body.rep });
+      const r = body.noday ? await createIdea(app, { filmId: +body.film || null, title: body.title, kind: body.kind, note: body.note, person: need() }) : await createParty(app, { filmId: +body.film || null, title: body.title, kind: body.kind, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, person: need(), rep: body.rep });
       return json({ ...(await state(app, me)), created: r.party.id, sent: r.sent !== false, existed: !!r.existed, near: r.near?.title });
     }
     if (path === 'move') { await moveParty(app, +body.party, { date: body.date, time: body.tbd ? TBD : body.time }, need()); return json(await state(app, me)); }
     if (path === 'edit') {
-      const r = await editParty(app, +body.party, { filmId: +body.film || null, title: body.title, kind: body.kind, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, rep: body.rep }, need());
+      const r = await editParty(app, +body.party, { filmId: +body.film || null, title: body.title, kind: body.kind, noday: !!body.noday, date: body.date, time: body.tbd ? TBD : body.time, note: body.note, rep: body.rep }, need());
       return json({ ...(await state(app, me)), changed: r.changed, told: r.told });
     }
     if (path === 'cancel') { const p = await cancelParty(app, +body.party, need(), { stop: !!body.stop }); return json({ ...(await state(app, me)), next: p.next?.id }); }
@@ -84,9 +85,16 @@ async function state(app, me) {
   };
   return {
     now: app.now, tz: app.tz, today: local(app.now, app.tz).date,
-    me: me && { name: me.name, letterboxd: me.lb, diaryError: me.lb_error },
+    me: me && { name: me.name, admin: !!me.admin, letterboxd: me.lb, diaryError: me.lb_error },
     parties: list.filter((p) => p.status === 'on' || p.starts > app.now).map(view), ideas: props.map(view),
   };
+}
+
+/** La pagina di un titolo: la possono leggere tutti, i nomi solo chi è del gruppo. */
+async function sheet(app, me, id) {
+  const [f, who, mine] = await Promise.all([filmSheet(app, id), wishers(app, [id]), me && app.one(`SELECT 1 x FROM wishes WHERE film_id=? AND person_id=?`, id, me.id)]);
+  const names = who.get(id) || [];
+  return { ...filmOut({ ...f, n: names.length, names, mine, ready: 1 }, me), original: f.original, genres: f.genres, cast: f.cast, plot: f.plot, english: !!f.english, trailer: f.trailer || null, partial: !!f.partial };
 }
 
 const KIND = { film: 'film', serie: 'serie tv', anime: 'anime' };

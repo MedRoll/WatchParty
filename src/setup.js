@@ -17,6 +17,7 @@ export async function handleSetup(app, req, url) {
   try {
     if (app.base !== url.origin) await setCfg(app, { base: url.origin }), app.base = url.origin;
     if (b.action === 'discord') await saveDiscord(app, b);
+    if (b.action === 'admin') await app.run(`UPDATE people SET boss=? WHERE id=?`, b.on ? 1 : 0, +b.person || 0);
     if (b.action === 'sync') await syncPosts(app, 6);
     if (b.action === 'test') return json({ test: await sendTest(app) });
     return json(await install(app));
@@ -46,7 +47,9 @@ async function install(app) {
   ]);
   const last = app.cfg.last_error ? JSON.parse(app.cfg.last_error) : null;
   const letterboxd = await app.one(`SELECT COUNT(lb) linked, COUNT(lb_error) errors, MAX(lb_error) error FROM people WHERE lb IS NOT NULL`);
-  return { base: app.base, films, telegram, discord, letterboxd, lastError: last && app.now - last.at < 7 * 86400 ? last : null };
+  // auto: amministra già il gruppo Telegram o il server Discord
+  const people = await app.all(`SELECT p.id, p.name, COALESCE(p.boss,0) boss, MAX(a.admin) auto, group_concat(DISTINCT a.platform) via FROM people p JOIN accounts a ON a.person_id=p.id GROUP BY p.id ORDER BY p.name COLLATE NOCASE LIMIT 1000`);
+  return { base: app.base, films, telegram, discord, letterboxd, people, lastError: last && app.now - last.at < 7 * 86400 ? last : null };
 }
 
 async function installTelegram(app) {

@@ -13,7 +13,11 @@
 - Su Discord il bot pubblica solo i post nel forum delle proposte e li tiene aggiornati: niente menzioni, promemoria, eventi, richieste di voto o risposte ai post altrui (gli avvisi si riattivano da /setup). Telegram continua ad avvisare.
 - Annunci Discord in un canale di testo o in un forum (un post per serata, etichetta secondo il tipo).
 - Forum Discord nei due sensi: i post scritti a mano con etichetta film, serie tv o anime entrano nel sito; giorno e ora si leggono dal testo; senza data diventano "Proposte senza data". Esclusi manga, altro e senza etichetta (solo visione, non lettura).
-- Chi crea una serata può modificarla in tutto fino all'inizio (anche gli amministratori); avviso al gruppo solo se cambiano titolo, giorno o ora.
+- Chi crea una serata o una proposta può modificarla in tutto fino all'inizio, e così gli amministratori; avviso al gruppo solo se cambiano titolo, giorno o ora.
+- Amministratori del sito: chi amministra il gruppo Telegram o il server Discord, più le persone scelte in /setup.
+- Una proposta si può pubblicare dal sito senza giorno ("Il giorno è ancora da decidere"); dalla modifica si fissa, oppure si toglie la data a una serata.
+- Ogni titolo ha la sua pagina (#scheda=numero TMDB) con trama, cast, trailer, chi è interessato e serate in programma. Trama in italiano, in inglese se manca. La leggono anche gli ospiti.
+- La pagina Visti si apre sull'ultimo anno con serate concluse.
 - Risposte: Mi interessa, Forse, No.
 - Alla creazione si avvisa per nome chi aveva il film in lista.
 - Votazione della data facoltativa, da 2 a 5 giorni; a parità vince il più vicino.

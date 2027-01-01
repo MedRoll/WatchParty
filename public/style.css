@@ -96,15 +96,15 @@ input:not([type=file],[type=checkbox]),select{display:block;width:100%;min-heigh
 input::placeholder{color:var(--soft);opacity:1}
 .hint{margin-bottom:22px;max-width:70ch}
 .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(172px,1fr));gap:30px 20px}
-.film{align-self:start;display:flex;flex-direction:column;align-items:stretch;padding:0;border:0;background:none;text-align:left}
-.film:disabled{cursor:default;color:inherit}
+.film{align-self:start;display:flex;flex-direction:column;align-items:stretch}
 .film .p{position:relative;display:block;aspect-ratio:2/3;margin-bottom:10px;background:var(--panel);color:var(--on-panel);overflow:hidden}
 .film img{width:100%;height:100%;object-fit:cover}
-.film .p>span:first-child:not(.w){position:absolute;inset:0;padding:12px;font-size:27px;line-height:1;font-weight:900;font-stretch:66%;overflow-wrap:anywhere}
-.film .w{position:absolute;inset:auto 0 0;padding:10px;background:var(--bg);color:var(--text);font-weight:800;font-size:16px}
-.film[aria-pressed=true] .p{outline:4px solid var(--act)}
-.film[aria-pressed=true] .w{background:var(--act);color:var(--on-act)}
-.film b{font-size:23px;line-height:1;font-weight:900;font-stretch:75%;color:var(--title);margin-bottom:4px}
+.film .p a,.film .p a>span{position:absolute;inset:0;color:inherit;text-decoration:none}
+.film .p a>span{padding:12px;font-size:27px;line-height:1;font-weight:900;font-stretch:66%;overflow-wrap:anywhere}
+.film .w{position:absolute;inset:auto 0 0;width:100%;min-height:46px;padding:10px;border:0;text-align:left;background:var(--bg);color:var(--text);font-weight:800;font-size:16px}
+.film.mine .p{outline:4px solid var(--act)}
+.film.mine .w{background:var(--act);color:var(--on-act)}
+.film .t{font-size:23px;line-height:1;font-weight:900;font-stretch:75%;color:var(--title);margin-bottom:4px;text-decoration:none}.film .t:hover{text-decoration:underline;text-decoration-thickness:2px}
 .film .d{font-size:15.5px;line-height:1.35}.film .c{font-size:15.5px;line-height:1.3;font-weight:800;margin-top:4px;overflow-wrap:anywhere}
 .more{display:flex;margin:34px auto 0}
 
@@ -236,3 +236,29 @@ dialog .mode label{flex:1;margin:0;position:relative;font-weight:800;cursor:poin
 @media(max-width:700px){.types{justify-content:space-between;gap:0 10px}.types button{font-size:18px}}
 
 .setup section .btn{margin:0 6px 8px 0}
+
+.art{display:contents}
+.hero .plot{display:inline-block;padding:4px 0;font-weight:800;text-decoration-thickness:2px;text-underline-offset:4px}
+.row .mod{position:relative;z-index:1;padding:6px 0 2px;font-size:16px}
+.seen .row h2 a{text-decoration:none}.seen .row h2 a:hover{text-decoration:underline;text-decoration-thickness:3px}
+.sheet .back{margin-bottom:10px}
+.sheet .hero img{width:clamp(220px,25vw,340px)}
+.do{display:flex;flex-wrap:wrap;gap:10px;margin:18px 0 14px}
+.do .btn{min-height:52px;font-size:18px}
+.below{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:clamp(24px,3.4vw,48px);align-items:start;margin-top:clamp(24px,3.4vw,40px)}
+.below>div>h2,.plans h2{margin-bottom:12px;font-size:40px;line-height:1;font-weight:900;font-stretch:66%;color:var(--title)}
+.story{max-width:62ch;margin-bottom:14px;font-size:21px;line-height:1.5}
+.plans{margin-top:30px}
+.sheet .panel h2{margin-bottom:12px}
+.cast{margin-bottom:18px}.cast li{padding:6px 0}.cast b,.cast span{display:block;line-height:1.25}.cast b{font-weight:800}
+.sheet .panel .link{display:inline-block;margin-top:8px}
+.sheet>article>.hint{margin-top:24px}
+@media(max-width:1020px){.below{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){
+  .sheet .back{margin:0 16px 6px}.sheet .hero img{width:104px}
+  .sheet .do{order:1;margin:14px 0 2px}.do .btn{flex:1 1 auto;padding:0 12px;font-size:16px}
+  .below>div{padding-inline:16px}.below>div>h2,.plans h2{font-size:34px}.story{font-size:18px}
+  .sheet>article>.hint{padding-inline:16px}
+}
+.bosses{max-width:520px;margin-bottom:18px}.bosses li{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:46px;border-bottom:2px solid var(--text);font-weight:700}.bosses small{font-size:15px;font-weight:500}
+.own{flex-wrap:wrap;gap:0 22px}.own .link{white-space:nowrap}

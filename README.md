@@ -76,6 +76,16 @@ Stanno nello stesso catalogo, con i filtri Tutto, Film, Serie TV e Anime. Per "a
 
 Chi l'ha creata (o un amministratore) la apre dal sito e tocca "Modifica". Si può cambiare tutto: cosa si guarda, giorno, ora, note, episodi, ripetizione. Se cambia il titolo o il momento il gruppo riceve un avviso; se cambiano solo le note si aggiorna la scheda, senza disturbare. Le risposte già date restano. Si può fare fino all'inizio della serata.
 
+Gli amministratori del sito si scelgono in `/setup`, alla voce "Amministratori del sito": modificano le serate e le proposte di tutti. Chi amministra il gruppo Telegram o il server Discord lo è in automatico, da quando usa il bot.
+
+## Proposte senza data
+
+In "Nuova serata" spunta "Il giorno è ancora da decidere": la proposta si pubblica subito. Il giorno si fissa dopo, da "Modifica", oppure si fa votare. Allo stesso modo si può togliere la data a una serata già fissata: torna tra le proposte e le risposte restano.
+
+## La pagina di un titolo
+
+Nel catalogo tocca una locandina: si apre la pagina con trama, cast, trailer, chi è interessato e le serate in programma. Dal programma ci si arriva con "Trama e dettagli". Se la trama in italiano manca, è in inglese.
+
 ## Votazione della data
 
 È facoltativa: in "Nuova serata" scegli "Facciamo votare" e proponi da due a cinque giorni. Ognuno vota tutti i giorni in cui può, da Discord, Telegram o sito. Alla scadenza vince il più votato (a parità, il più vicino) e la serata va in calendario da sola. Si può aprire anche su una proposta senza data.

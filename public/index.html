@@ -69,6 +69,11 @@
   <button class="btn more" id="more" hidden>Mostra altro</button>
 </main>
 
+<main id="scheda" class="sheet" hidden>
+  <button class="link back" id="sback">Torna indietro</button>
+  <article id="sheet" aria-live="polite"></article>
+</main>
+
 <main id="visti" class="seen" hidden>
   <div class="yearbar"><h1 id="ytitle"></h1><label><span class="vh">Anno</span><select id="year"></select></label></div>
   <p class="hint" id="yhint"></p>
@@ -95,10 +100,11 @@
     <button type="button" class="link" id="unfree">Cerca nel catalogo</button>
   </div>
   <div class="mode" id="fmode" role="radiogroup" aria-label="Quando">
-    <label><input type="radio" name="mode" value="fixed" checked><span>So già il giorno</span></label><label><input type="radio" name="mode" value="poll"><span>Facciamo votare</span></label>
+    <label><input type="radio" name="mode" value="fixed" checked><span>Giorno e ora</span></label><label><input type="radio" name="mode" value="poll"><span>Facciamo votare</span></label>
   </div>
   <div id="fixed">
-    <div class="two"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>
+    <div class="two" id="fwhen"><label>Giorno<input type="date" id="fdate" required></label><label>Ora<input type="time" id="ftime" required value="21:30"></label></div>
+    <label class="check"><input type="checkbox" id="fnoday">Il giorno è ancora da decidere</label>
     <label class="check"><input type="checkbox" id="ftbd">L'ora è ancora da decidere</label>
     <p class="epn" id="fonly" hidden></p>
     <div id="fser" hidden>

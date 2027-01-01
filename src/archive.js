@@ -54,7 +54,10 @@ export async function askRatings(app) {
 /** Tutto ciò che il gruppo ha visto in un anno, con le statistiche. I nomi solo a chi è del gruppo. */
 export async function archive(app, me, year) {
   const now = +local(app.now, app.tz).date.slice(0, 4);
-  year = year >= 2020 && year <= now ? year : now;
+  if (!(year >= 2020 && year <= now)) { // senza indicazioni: l'ultimo anno con serate concluse, così a gennaio la pagina non è vuota
+    const { s } = await app.one(`SELECT MAX(starts) s FROM parties WHERE status='on' AND starts>0 AND starts < ?`, app.now - 4 * 3600);
+    year = s ? +local(s, app.tz).date.slice(0, 4) : now;
+  }
   const from = toUnix(`${year}-01-01`, '00:00', app.tz), to = Math.min(app.now, toUnix(`${year + 1}-01-01`, '00:00', app.tz) - 1);
   const list = (await app.all(`${SELECT} WHERE p.status='on' AND p.starts BETWEEN ? AND ? ORDER BY p.starts DESC LIMIT 400`, from, to)).map(shape).filter((p) => p.starts + duration(p) < app.now);
   const range = [from, to];
@@ -66,7 +69,7 @@ export async function archive(app, me, year) {
   const parties = list.map((p) => {
     const v = by.get(p.id) || [];
     return {
-      id: p.id, title: p.film && !isShow(p.film) ? p.film.title : p.title, year: p.film?.year || null, date: local(p.starts, app.tz).date, kind: p.kind, poster: p.film?.poster || p.poster, host: me ? p.hostname : null,
+      id: p.id, film: p.film?.id || null, title: p.film && !isShow(p.film) ? p.film.title : p.title, year: p.film?.year || null, date: local(p.starts, app.tz).date, kind: p.kind, poster: p.film?.poster || p.poster, host: me ? p.hostname : null,
       avg: v.length ? Math.round(mean(v) * 10) / 10 : null, votes: v.length, mine: me ? v.find((x) => x.person_id === me.id)?.stars || 0 : 0,
       names: me ? v.map((x) => `${x.name} ${x.stars}`) : null, edit: !!me && (!!me.admin || p.host === me.id),
     };

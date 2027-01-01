@@ -4,7 +4,7 @@ import { TBD, local } from './time.js';
 import { isShow } from './films.js';
 import { logError } from './db.js';
 import { hasTg, tg } from './net.js';
-import { POSTER, art, checkSeries, dcWhen, eventBody, isIdea, loadParty, mayEdit, moveParty, notify, patchEvent, pickWork, postName, refreshCards, renamePost, sendTgCard, startTime, tgCard, when, wishers } from './parties.js';
+import { POSTER, art, checkSeries, dcWhen, eventBody, isIdea, loadParty, mayEdit, moveParty, notify, patchEvent, pickWork, postName, refreshCards, renamePost, sendTgCard, startTime, tgCard, unfixParty, when, wishers } from './parties.js';
 
 const NONE = { days: null, ep: null, n: null, last: null };
 
@@ -27,7 +27,8 @@ async function swapTgArt(app, old, p) {
 
 /**
  * Cambia solo quello che viene indicato: ciò che manca resta com'è.
- * @param {{filmId?:number, title?:string, kind?:string, date?:string, time?:string, note?:string, rep?:object|null}} ch
+ * Con `date` una proposta diventa una serata; con `noday` una serata torna proposta.
+ * @param {{noday?:boolean, filmId?:number, title?:string, kind?:string, date?:string, time?:string, note?:string, rep?:object|null}} ch
  * @returns {Promise<{party:object, changed:boolean, told:boolean}>} told: il gruppo ha ricevuto un avviso
  */
 export async function editParty(app, id, ch, person) {
@@ -43,16 +44,17 @@ export async function editParty(app, id, ch, person) {
   const note = ch.note === undefined ? old.note || null : cut(String(ch.note || '').trim(), 300) || null;
 
   const had = { days: old.rep_days, ep: old.ep, n: old.ep_n, last: old.ep_last };
-  const s = work.kind === 'film' ? NONE : ch.rep !== undefined && !idea ? { ...NONE, ...checkSeries(ch.rep, work.film) } : swapped ? { ...NONE, days: had.days } : had;
+  const s = { ...(work.kind === 'film' ? NONE : ch.rep !== undefined && (!idea || ch.date) ? { ...NONE, ...checkSeries(ch.rep, work.film) } : swapped ? { ...NONE, days: had.days } : had) };
 
-  const was = idea ? {} : local(old.starts, app.tz), wasTime = old.tbd ? TBD : was.time;
-  const date = ch.date || was.date, time = ch.time || wasTime, moved = !idea && (date !== was.date || time !== wasTime);
+  const was = idea ? {} : local(old.starts, app.tz), wasTime = old.tbd ? TBD : was.time, freed = !!ch.noday && !idea;
+  const date = ch.date || was.date, time = ch.time || wasTime, moved = !ch.noday && (idea ? !!ch.date : date !== was.date || time !== wasTime);
+  if (ch.noday) s.days = null;
   const starts = moved ? startTime(app, date, time) : old.starts;
 
   const changed = swapped || note !== (old.note || null) || Object.keys(NONE).some((k) => (s[k] ?? null) !== (had[k] ?? null));
-  if (!changed && !moved) return { party: old, changed: false, told: false };
+  if (!changed && !moved && !freed) return { party: old, changed: false, told: false };
   const twin = 'Esiste già una serata uguale in quel momento.';
-  if (!idea && await app.one(`SELECT id FROM parties WHERE status='on' AND id<>? AND title=? AND starts=?`, id, work.name, starts)) throw new UserError(twin);
+  if ((!idea || moved) && await app.one(`SELECT id FROM parties WHERE status='on' AND id<>? AND title=? AND starts=?`, id, work.name, starts)) throw new UserError(twin);
 
   let p = old;
   if (changed) {
@@ -70,16 +72,17 @@ export async function editParty(app, id, ch, person) {
     const say = (b, e) => `${idea ? 'Proposta cambiata' : 'Cambio di programma'}: ora ${idea ? 'è' : 'guardiamo'} ${b(e(p.title))} invece di ${b(e(old.title))}`;
     more = { dc: say((x) => `**${x}**`, md), tg: say((x) => `<b>${x}</b>`, html), ask, wish };
   }
-  if (moved) {
+  if (moved || freed) {
     if (changed) await swapTgArt(app, old, p);
-    p = await moveParty(app, id, { date, time }, person, '', more && { dc: ` ${more.dc}.`, tg: ` ${more.tg}.`, wish: more.wish });
+    const also = more && { dc: ` ${more.dc}.`, tg: ` ${more.tg}.`, wish: more.wish };
+    p = freed ? await unfixParty(app, id, person, also) : await moveParty(app, id, { date, time }, person, '', also);
   } else {
     await refreshCards(app, p, (await swapTgArt(app, old, p)) ? 'tg' : undefined);
     if (more) await notify(app, p, 'modifica', `${more.dc}${idea ? '' : `, ${dcWhen(app, p)}`}.${more.ask}`, `✏️ ${more.tg}${idea ? '' : `, ${when(app, p)}`}.${more.ask}`, false, more.wish);
     if (postName(app, p) !== postName(app, old)) await renamePost(app, p);
   }
-  if (changed && !p.tbd) { const { name, description, scheduled_end_time } = eventBody(app, p); await patchEvent(app, p, { name, description, scheduled_end_time }); }
-  return { party: p, changed: true, told: moved || retitled };
+  if (changed && !p.tbd && !isIdea(p)) { const { name, description, scheduled_end_time } = eventBody(app, p); await patchEvent(app, p, { name, description, scheduled_end_time }); }
+  return { party: p, changed: true, told: moved || freed || retitled };
 }
 
 export const editText = (app, r) => (!r.changed ? 'Non è cambiato nulla: indica almeno una cosa diversa.'

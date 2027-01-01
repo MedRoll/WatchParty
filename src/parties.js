@@ -136,8 +136,7 @@ export async function sendTg(app, method, body) {
   return tg(app, method, base());
 }
 
-/** Esegue su entrambe le piattaforme: se una non risponde, l'altra va avanti. */
-/** Manda su entrambe le piattaforme; onDc può mancare quando su Discord non si scrive. */
+/** Manda su entrambe le piattaforme: se una non risponde, l'altra va avanti. onDc può mancare quando su Discord non si scrive. */
 export async function both(app, where, { onDc, onTg }) {
   const [d, t] = await Promise.allSettled([hasDc(app) && onDc ? onDc() : null, hasTg(app) ? onTg() : null]);
   for (const x of [d, t]) if (x.status === 'rejected') await logError(app, where, x.reason);
@@ -209,7 +208,7 @@ export async function sendTgWithWishers(app, p, wish) {
 export async function announce(app, p, { next, thread } = {}) {
   const c = dcCard(app, p), ping = next ? mentions(app, p, 'dc') : dcPing(app), wish = next ? { users: [], dc: '', tg: '' } : await wishers(app, p); // per le puntate dopo la prima basta chi segue
   const loud = dcAlerts(app);
-  const intro = p.options ? 'Quando lo guardiamo? Votate la data' : next ? 'Prossimo appuntamento' : 'Nuova serata';
+  const intro = p.options ? 'Quando lo guardiamo? Votate la data' : isIdea(p) ? 'Nuova proposta' : next ? 'Prossimo appuntamento' : 'Nuova serata';
   const res = await both(app, 'annuncio', {
     onDc: async () => {
       const message = loud ? { ...c, content: `${ping.text}${intro}: **${md(p.title)}**${wish.dc}`, allowed_mentions: { ...ping.allow, users: [...new Set([...(ping.allow.users || []), ...wish.users])] } }
@@ -320,6 +319,33 @@ export async function createParty(app, { filmId, title, kind, date, time, note, 
   return { party, near, sent: res.sent };
 }
 
+/** Proposta senza data: si pubblica subito, il giorno si fissa o si vota dopo. */
+export async function createIdea(app, { filmId, title, kind, note, person }) {
+  const { film, name, kind: k } = await pickWork(app, { filmId, title, kind });
+  const row = await app.one(`INSERT INTO parties(film_id,title,starts,note,host,status,created,changed,tbd,kind) SELECT ?1,?2,0,?3,?4,'idea',?5,?5,1,?6
+    WHERE NOT EXISTS(SELECT 1 FROM parties WHERE status='idea' AND title=?2 AND created>?5-90*86400) RETURNING id`,
+  film?.id ?? null, name, cut(String(note || '').trim(), 300) || null, person.id, app.now, k);
+  if (!row) return { party: await loadParty(app, (await app.one(`SELECT id FROM parties WHERE status='idea' AND title=? ORDER BY id DESC LIMIT 1`, name)).id), existed: true };
+  await app.run(`INSERT INTO rsvps(party_id,person_id,answer) VALUES(?,?,'yes')`, row.id, person.id);
+  const party = await loadParty(app, row.id);
+  return { party, sent: (await announce(app, party)).sent };
+}
+
+/** Toglie la data a una serata: torna tra le proposte con le risposte già date. more: altre modifiche da dire nello stesso avviso. */
+export async function unfixParty(app, id, person, more = null) {
+  const old = await loadParty(app, id);
+  mayEdit(old, person);
+  if (isIdea(old)) return old;
+  if (old.starts <= app.now) throw new UserError('Questa serata è già iniziata.');
+  await app.run(`UPDATE parties SET status='idea', starts=0, tbd=1, rep_days=NULL, rep_at=NULL, r_am=0, r_30=0, dc_event=NULL, created=?1, changed=?1, seq=seq+1 WHERE id=?2 AND status='on'`, app.now, id);
+  const p = await loadParty(app, id);
+  await refreshCards(app, p);
+  await notify(app, p, 'data tolta', `Data da decidere: **${md(p.title)}** non è più ${dcWhen(app, old)}.${more?.dc || ''}`, `🗓 Data da decidere: <b>${html(p.title)}</b> non è più ${when(app, old)}.${more?.tg || ''}`, false, more?.wish);
+  await renamePost(app, p);
+  await patchEvent(app, old, { status: 4 });
+  return p;
+}
+
 /** Serie a puntate: ogni quanti giorni, da quale episodio, quanti per volta, fino a quale. */
 export function checkSeries(rep, film) {
   if (!rep) return {};
@@ -374,7 +400,7 @@ export async function moveParty(app, id, { date, time }, person, reason = '', mo
   const p = await loadParty(app, id);
   await refreshCards(app, p);
   if (idea) {
-    await notify(app, p, 'data decisa', `${reason || 'Data decisa'}: **${md(p.title)}** è ${dcWhen(app, p)}.`, `🗓 ${reason || 'Data decisa'}: <b>${html(p.title)}</b> è ${when(app, p)}.`, true);
+    await notify(app, p, 'data decisa', `${reason || 'Data decisa'}: **${md(p.title)}** è ${dcWhen(app, p)}.${more?.dc || ''}`, `🗓 ${reason || 'Data decisa'}: <b>${html(p.title)}</b> è ${when(app, p)}.${more?.tg || ''}`, true, more?.wish);
   } else if (old.tbd && !tbd && date === was.date) {
     await notify(app, p, 'ora decisa', `Ora decisa: **${md(p.title)}** è ${dcWhen(app, p)}.${more?.dc || ''}`, `🕘 Ora decisa: <b>${html(p.title)}</b> è ${when(app, p)}.${more?.tg || ''}`, true, more?.wish);
   } else {

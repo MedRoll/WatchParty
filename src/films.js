@@ -102,6 +102,35 @@ export async function exactShow(app, title) {
   return null;
 }
 
+const credits = (id, x) => ({
+  by: (id < 0 ? x.created_by || [] : (x.credits?.crew || []).filter((c) => c.job === 'Director')).map((c) => c.name),
+  cast: [...(x.credits?.cast || [])].sort((a, b) => a.order - b.order),
+});
+const lasts = (id, d) => (id < 0 ? d.episode_run_time?.[0] || d.last_episode_to_air?.runtime : d.runtime) || null;
+const ended = (id, d) => (id < 0 && /^(ended|canceled)$/i.test(d.status || '') ? 1 : 0);
+
+/** Tutto quello che serve alla pagina di un titolo. Si legge da TMDB a ogni apertura e non si salva. */
+export async function filmSheet(app, id) {
+  if (!Number.isInteger(id) || !id) throw new UserError('Titolo non trovato.');
+  const row = await app.one(`SELECT * FROM films WHERE id=?`, id);
+  const read = (language) => tmdb(app, id < 0 ? `/tv/${-id}` : `/movie/${id}`, { append_to_response: 'credits,videos', include_video_language: 'it,en', language });
+  let d;
+  try { d = await read('it-IT'); } catch (e) { if (!row) throw e; }
+  if (!d) { if (!row) throw new UserError('Titolo non trovato.'); return { ...row, genres: [], cast: [], plot: null, partial: true }; }
+  const base = stub(d), it = credits(id, d), cast = it.cast.slice(0, 8);
+  // Trama o nomi che in italiano mancano si leggono in inglese.
+  const en = !d.overview || ![base.title, ...it.by, ...cast.map((c) => c.name)].every(latin) ? await read('en-US').catch(() => null) : null;
+  const who = en ? credits(id, en) : it, film = (d.videos?.results || []).filter((v) => v.site === 'YouTube' && v.type === 'Trailer');
+  const title = latin(base.title) ? base.title : (en && stub(en).title) || base.title;
+  return {
+    ...base, title, original: base.original && norm(base.original) !== norm(title) ? base.original : null, runtime: lasts(id, d), director: who.by.slice(0, 3).join(', ') || null,
+    seasons: d.number_of_seasons || null, episodes: d.number_of_episodes || null, over: ended(id, d), genres: (d.genres || []).map((g) => g.name).filter(Boolean),
+    cast: who.cast.slice(0, 8).map((c) => ({ name: c.name, role: latin(c.character) ? c.character || null : null })),
+    plot: d.overview || en?.overview || null, english: !d.overview && !!en?.overview,
+    trailer: (film.find((v) => v.iso_639_1 === 'it') || film[0] || (en?.videos?.results || []).find((v) => v.site === 'YouTube' && v.type === 'Trailer'))?.key || null,
+  };
+}
+
 const FIELDS = ['title', 'original', 'year', 'runtime', 'director', 'actor1', 'actor2', 'poster', 'kind', 'seasons', 'episodes', 'over'];
 
 /**
@@ -115,10 +144,7 @@ export async function getFilm(app, id, { fresh } = {}) {
   let d;
   try { d = await read('it-IT'); } catch (e) { if (row?.ready) return row; throw e; }
   if (!d) { if (row) await app.run(`UPDATE films SET ready=1 WHERE id=?`, id); throw new UserError(id < 0 ? 'Serie non trovata.' : 'Film non trovato.'); }
-  const people = (x) => ({
-    by: (id < 0 ? x.created_by || [] : (x.credits?.crew || []).filter((c) => c.job === 'Director')).map((c) => c.name).slice(0, 2),
-    cast: [...(x.credits?.cast || [])].sort((a, b) => a.order - b.order).map((c) => c.name).slice(0, 2),
-  });
+  const people = (x) => { const c = credits(id, x); return { by: c.by.slice(0, 2), cast: c.cast.slice(0, 2).map((y) => y.name) }; };
   const base = stub(d);
   let who = people(d);
   if (![base.title, ...who.by, ...who.cast].every(latin)) {
@@ -126,9 +152,9 @@ export async function getFilm(app, id, { fresh } = {}) {
     if (en) { who = people(en); if (!latin(base.title)) base.title = stub(en).title || base.title; }
   }
   const f = {
-    ...base, runtime: (id < 0 ? d.episode_run_time?.[0] || d.last_episode_to_air?.runtime : d.runtime) || null, director: who.by.join(' e ') || null,
+    ...base, runtime: lasts(id, d), director: who.by.join(' e ') || null,
     actor1: who.cast[0] || null, actor2: who.cast[1] || null,
-    seasons: d.number_of_seasons || null, episodes: d.number_of_episodes || null, over: /^(ended|canceled)$/i.test(id < 0 ? d.status || '' : '') ? 1 : 0, ready: 1,
+    seasons: d.number_of_seasons || null, episodes: d.number_of_episodes || null, over: ended(id, d), ready: 1,
   };
   delete f.pop;
   await app.run(`INSERT INTO films(id,${FIELDS.join(',')},ready) VALUES(?,${FIELDS.map(() => '?').join(',')},1)
