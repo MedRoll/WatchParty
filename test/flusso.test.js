@@ -229,10 +229,10 @@ test('Telegram: spostare con un orario preciso, o solo il giorno', async () => {
 test('aggiornamento: il database già in uso conserva le serate', async () => {
   const w2 = await makeWorld();
   try {
-    const old = SCHEMA.map((x) => x.replace(/, tbd INTEGER DEFAULT 0, dc_chan[^)]*checked INTEGER DEFAULT 0/, '').replace(', src TEXT', '').replace(', boss INTEGER DEFAULT 0', '')); assert.notDeepEqual(old, SCHEMA);
+    const old = SCHEMA.map((x) => x.replace(/, tbd INTEGER DEFAULT 0, dc_chan[^)]*checked INTEGER DEFAULT 0/, '').replace(', src TEXT', '').replace(', boss INTEGER DEFAULT 0', '').replace(', merge INTEGER', '')); assert.notDeepEqual(old, SCHEMA);
     await w2.db.batch([...old, `INSERT INTO kv VALUES('schema','1')`, `INSERT INTO parties(title,starts,created,changed) VALUES('Inception (2010)',${Math.floor(Date.now() / 1000) + 9000},1,1)`].map((x) => w2.db.prepare(x)));
     const s = await w2.api('state'); assert.equal(s.parties[0].title, 'Inception (2010)'); assert.equal(s.parties[0].tbd, false); assert.ok(s.parties[0].time);
-    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '10');
+    assert.equal((await w2.db.prepare(`SELECT v FROM kv WHERE k='schema'`).first()).v, '11');
   } finally { await w2.mf.dispose(); }
 });
 
@@ -747,4 +747,39 @@ test('Visti si apre sull\'ultimo anno con serate concluse', w2do('82000', async 
   await w2.db.prepare(`INSERT INTO parties(title,starts,created,changed,ended) VALUES('Vecchia',?,1,1,1)`).bind(Date.UTC(now - 1, 5, 1) / 1000).run();
   const a = await w2.api('archive', t); assert.equal(a.year, now - 1); assert.equal(a.parties.length, 1); assert.deepEqual(a.years, [now, now - 1]);
   assert.equal((await w2.api('archive?year=' + now, t)).parties.length, 0);
+}));
+
+test('unire Discord e Telegram dal sito, con conferma dal bot', w2do('82000', async (w2) => {
+  await w2.tgMsg(3, '/serate'); await w2.cmd(10, 'calendario'); await w2.cmd(20, 'calendario');
+  const tg = await w2.token('tg', 3), dc = await w2.token('dc', 10), host = await w2.token('dc', 20), me = async (t) => (await w2.api('state', t)).me;
+  assert.deepEqual([(await me(tg)).other, (await me(dc)).other], ['Discord', 'Telegram']);
+  // Discord: una proposta sua, un film e una risposta; Telegram: un altro film e un voto diverso sulla stessa serata
+  const mine = (await w2.api('party', dc, { film: 348, noday: true })).created, his = (await w2.api('party', host, { film: 679, date: day(3), time: '21:00' })).created;
+  await w2.api('wish', dc, { film: 348, on: true }); await w2.api('wish', tg, { film: 348, on: true }); await w2.api('wish', tg, { film: 603, on: true });
+  await w2.api('rsvp', tg, { party: his, answer: 'maybe' }); await w2.db.prepare("INSERT INTO rsvps(party_id,person_id,answer,src) VALUES(?,(SELECT person_id FROM accounts WHERE pid='10' AND platform='dc'),'yes','react')").bind(his).run();
+  assert.equal((await w2.api('state', tg)).ideas.find((p) => p.id === mine).edit, false);
+
+  assert.match((await w2.api('login', null, { merge: true })).error, /collega/);
+  const l = await w2.api('login', tg, { merge: true }), check = () => w2.api('login/check', null, { secret: l.secret });
+  assert.match(l.code, /^\d{8}$/); assert.deepEqual([l.telegram, l.discord, l.merge], [null, true, true]);
+  // il codice da solo non unisce: serve il pulsante
+  const ask = (await w2.cmd(10, 'entra', { codice: l.code })).data; assert.match(ask.content, /Vuoi unire/); assert.equal((await check()).waiting, true); assert.equal((await me(dc)).other, 'Telegram');
+  const id = ask.components[0].components[0].custom_id, done = await w2.dc(10, 3, { custom_id: id }); assert.match(done.data.content, /stessa persona/); assert.deepEqual(done.data.components, []);
+  assert.match((await w2.dc(10, 3, { custom_id: id })).data.content, /stessa persona/, 'un secondo tocco non fa danni');
+  assert.equal((await check()).token, tg);
+  // stesso elenco da tutti e due i link, niente doppioni, la risposta data vince sulla reazione
+  for (const t of [tg, dc]) {
+    const s = await w2.api('state', t); assert.equal(s.me.other, null); assert.equal(s.ideas.find((p) => p.id === mine).edit, true);
+    const p = s.parties.find((x) => x.id === his); assert.deepEqual([p.mine, p.count.yes, p.count.maybe], ['maybe', 1, 1]);
+    assert.deepEqual((await w2.api('films?tab=miei', t)).films.map((f) => [f.id, f.n]).sort(), [[348, 1], [603, 1]]);
+  }
+  assert.match((await w2.api('login', tg, { merge: true })).error, /già uniti/);
+  // due account Discord diversi non si possono unire; un codice inventato non vale
+  await w2.cmd(30, 'calendario'); const k = await w2.api('login', await w2.token('dc', 30), { merge: true }); assert.ok(k.telegram.endsWith('entra' + k.code)); assert.equal(k.discord, false);
+  assert.match((await w2.cmd(20, 'entra', { codice: k.code })).data.content, /non si possono unire/); assert.match((await w2.cmd(20, 'entra', { codice: '12345678' })).data.content, /non è valido/);
+  assert.match((await w2.dc(20, 3, { custom_id: 'u:' + k.code })).data.content, /non si possono unire/);
+  // e da Telegram: il link apre la domanda, il pulsante unisce
+  await w2.tgMsg(2, '/serate'); const c = await w2.since(() => w2.tgMsg(2, '/start entra' + k.code, true)), m = last(c, 'sendMessage').body; assert.match(m.text, /Vuoi unire/);
+  await w2.tgPress(2, m.reply_markup.inline_keyboard[0][0].callback_data, true); assert.equal((await me(await w2.token('dc', 30))).other, null);
+  assert.equal((await row1(w2, 'SELECT COUNT(*) n FROM people')).n, 3);
 }));

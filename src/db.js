@@ -19,7 +19,7 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS votes(option_id INTEGER, person_id INTEGER, PRIMARY KEY(option_id,person_id)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS ratings(party_id INTEGER, person_id INTEGER, stars INTEGER NOT NULL, PRIMARY KEY(party_id,person_id)) WITHOUT ROWID`,
   // Dispositivi in attesa di conferma, e link personali di account poi uniti
-  `CREATE TABLE IF NOT EXISTS logins(code TEXT PRIMARY KEY, secret TEXT UNIQUE NOT NULL, person_id INTEGER, expires INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS logins(code TEXT PRIMARY KEY, secret TEXT UNIQUE NOT NULL, person_id INTEGER, expires INTEGER NOT NULL, merge INTEGER)`,
   `CREATE TABLE IF NOT EXISTS old_tokens(token TEXT PRIMARY KEY, person_id INTEGER NOT NULL)`,
   // Post scritti a mano nel forum Discord, già visti dal bot
   `CREATE TABLE IF NOT EXISTS posts(id TEXT PRIMARY KEY, party_id INTEGER, checked INTEGER DEFAULT 0, said TEXT)`,
@@ -30,6 +30,7 @@ export const SCHEMA = [
 const ADDED = {
   parties: ['tbd INTEGER DEFAULT 0', 'dc_chan TEXT', 'kind TEXT', 'poster TEXT', 'poll_end INTEGER', 'rep_days INTEGER', 'rep_at INTEGER', 'ep INTEGER', 'ep_n INTEGER', 'ep_last INTEGER', 'r_vote INTEGER DEFAULT 0', 'checked INTEGER DEFAULT 0'],
   rsvps: ['src TEXT'],
+  logins: ['merge INTEGER'],
   people: ['boss INTEGER DEFAULT 0'], // amministratore scelto dalla pagina di configurazione
   films: ["kind TEXT DEFAULT 'film'", 'seasons INTEGER', 'episodes INTEGER', 'over INTEGER DEFAULT 0'],
 };
@@ -37,13 +38,13 @@ let schemaOk = false;
 export async function ensureSchema(env) {
   if (schemaOk) return;
   const row = await env.DB.prepare(`SELECT v FROM kv WHERE k='schema'`).first().catch(() => null);
-  if (row?.v !== '10') {
+  if (row?.v !== '11') {
     if (row) for (const [table, cols] of Object.entries(ADDED)) for (const col of cols) {
       await env.DB.prepare(`ALTER TABLE ${table} ADD COLUMN ${col}`).run().catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
     }
     // Da versioni molto vecchie le schede si rileggono tutte, poche al minuto: titoli in italiano e nomi leggibili.
     const again = +row?.v < 9 ? [`UPDATE films SET ready=0`] : [];
-    await env.DB.batch([...SCHEMA, ...again, `INSERT INTO kv VALUES('schema','10') ON CONFLICT(k) DO UPDATE SET v='10'`].map((s) => env.DB.prepare(s)));
+    await env.DB.batch([...SCHEMA, ...again, `INSERT INTO kv VALUES('schema','11') ON CONFLICT(k) DO UPDATE SET v='11'`].map((s) => env.DB.prepare(s)));
   }
   schemaOk = true;
 }
@@ -112,21 +113,18 @@ export async function peopleFor(app, users) {
 }
 
 export const personByToken = (app, token) => token ? app.one(
-  `SELECT p.*, MAX(COALESCE(p.boss,0), COALESCE((SELECT MAX(admin) FROM accounts WHERE person_id=p.id),0)) admin FROM people p WHERE p.token=?1 OR p.id=(SELECT person_id FROM old_tokens WHERE token=?1)`, token) : null;
+  `SELECT p.*, MAX(COALESCE(p.boss,0), COALESCE((SELECT MAX(admin) FROM accounts WHERE person_id=p.id),0)) admin, (SELECT group_concat(DISTINCT platform) FROM accounts WHERE person_id=p.id) via FROM people p WHERE p.token=?1 OR p.id=(SELECT person_id FROM old_tokens WHERE token=?1)`, token) : null;
 
-/** Associa il nickname; se la stessa persona usa anche l'altra piattaforma, unisce i due account. */
-export async function setNickname(app, person, nick, platform) {
-  const other = await app.one(`SELECT * FROM people WHERE lb=? AND id<>?`, nick, person.id);
-  if (!other) {
-    await app.run(`UPDATE people SET lb=?, lb_checked=0, lb_error=NULL WHERE id=?`, nick, person.id);
-    return { merged: false };
-  }
-  const clash = await app.one(`SELECT 1 x FROM accounts WHERE person_id=? AND platform=?`, other.id, platform);
-  if (clash) throw new UserError(`Il nickname ${nick} è già collegato a un'altra persona del gruppo.`);
-  const a = person.id, b = other.id;
+/** Una persona non può avere due account della stessa piattaforma. */
+export const sharedPlatform = async (app, a, b) => (await app.one(`SELECT x.platform FROM accounts x JOIN accounts y ON y.platform=x.platform WHERE x.person_id=? AND y.person_id=? LIMIT 1`, a, b))?.platform;
+
+/** Unisce due persone in una: tutto quello che era di `a` passa a `b`. Tutto insieme o niente. */
+export async function mergePeople(app, a, b, ...extra) {
   await app.env.DB.batch([
     app.q(`UPDATE OR IGNORE wishes SET person_id=? WHERE person_id=?`, b, a),
     app.q(`DELETE FROM wishes WHERE person_id=?`, a),
+    // Una risposta data con i pulsanti vale più di una reazione
+    app.q(`DELETE FROM rsvps WHERE person_id=?1 AND src='react' AND party_id IN (SELECT party_id FROM rsvps WHERE person_id=?2)`, a, b),
     app.q(`UPDATE OR REPLACE rsvps SET person_id=? WHERE person_id=?`, b, a),
     app.q(`UPDATE OR IGNORE votes SET person_id=? WHERE person_id=?`, b, a),
     app.q(`DELETE FROM votes WHERE person_id=?`, a),
@@ -137,12 +135,25 @@ export async function setNickname(app, person, nick, platform) {
     app.q(`DELETE FROM imports WHERE person_id=?`, a),
     app.q(`UPDATE parties SET host=? WHERE host=?`, b, a),
     app.q(`UPDATE accounts SET person_id=? WHERE person_id=?`, b, a),
-    app.q(`UPDATE people SET lb_checked=0, lb_error=NULL, boss=MAX(COALESCE(boss,0), COALESCE((SELECT boss FROM people WHERE id=?),0)) WHERE id=?`, a, b),
+    app.q(`UPDATE people SET lb=COALESCE(lb,(SELECT lb FROM people WHERE id=?1)), lb_checked=0, lb_error=NULL, boss=MAX(COALESCE(boss,0), COALESCE((SELECT boss FROM people WHERE id=?1),0)) WHERE id=?2`, a, b),
     app.q(`UPDATE logins SET person_id=? WHERE person_id=?`, b, a),
+    app.q(`UPDATE logins SET merge=? WHERE merge=?`, b, a),
     // I dispositivi già collegati col vecchio link restano collegati
     app.q(`UPDATE old_tokens SET person_id=? WHERE person_id=?`, b, a),
     app.q(`INSERT OR IGNORE INTO old_tokens(token,person_id) SELECT token, ? FROM people WHERE id=?`, b, a),
     app.q(`DELETE FROM people WHERE id=?`, a),
+    ...extra,
   ]);
-  return { merged: true, id: b, token: other.token };
+}
+
+/** Associa il nickname; se la stessa persona usa anche l'altra piattaforma, unisce i due account. */
+export async function setNickname(app, person, nick) {
+  const other = await app.one(`SELECT * FROM people WHERE lb=? AND id<>?`, nick, person.id);
+  if (!other) {
+    await app.run(`UPDATE people SET lb=?, lb_checked=0, lb_error=NULL WHERE id=?`, nick, person.id);
+    return { merged: false };
+  }
+  if (await sharedPlatform(app, person.id, other.id)) throw new UserError(`Il nickname ${nick} è già collegato a un'altra persona del gruppo.`);
+  await mergePeople(app, person.id, other.id);
+  return { merged: true, id: other.id, token: other.token };
 }

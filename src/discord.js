@@ -8,7 +8,7 @@ import { dc } from './net.js';
 import { openPoll, parseOptions, vote } from './polls.js';
 import { rankingText, rate, rateDc } from './archive.js';
 import { editParty, editText } from './edit.js';
-import { approveLogin } from './login.js';
+import { approveLogin, confirmMerge, mergeAsk, readMerge } from './login.js';
 
 const S = 3; // opzione di testo
 const film = { type: S, name: 'film', description: 'Film, serie o anime: titolo, oppure link di Letterboxd, IMDb o TMDB', required: true, autocomplete: true };
@@ -22,7 +22,7 @@ export const COMMANDS = [
   { name: 'aggiungi', description: 'Aggiungi un film, una serie o un anime a quelli che vuoi vedere', options: [film] },
   { name: 'scegli', description: 'Apri la pagina dove scegli film, serie e anime toccando le locandine' },
   { name: 'calendario', description: 'Apri il calendario delle serate' },
-  { name: 'entra', description: 'Collega al sito un telefono o un PC, col codice che vedi sulla pagina', options: [{ type: S, name: 'codice', description: 'Il codice di 6 cifre', required: true, max_length: 10 }] },
+  { name: 'entra', description: 'Collega al sito un telefono o un PC, col codice che vedi sulla pagina', options: [{ type: S, name: 'codice', description: 'Il codice che vedi sulla pagina', required: true, max_length: 12 }] },
   { name: 'letterboxd', description: 'Collega il tuo profilo Letterboxd (solo nickname)', options: [{ type: S, name: 'nickname', description: 'Il tuo nickname su Letterboxd', required: true }] },
   { name: 'sposta', description: 'Cambia giorno o ora di una tua serata: quello che lasci vuoto resta uguale', options: [serata, { ...giorno, required: false }, { ...ora, description: 'Per esempio 21:30, oppure "Ora da decidere"' }] },
   { name: 'modifica', description: 'Modifica una tua serata: quello che lasci vuoto resta uguale', options: [serata, { ...film, required: false }, { ...giorno, required: false }, { ...ora, description: 'Per esempio 21:30, oppure "Ora da decidere"' },
@@ -171,7 +171,12 @@ async function command(app, i, person) {
     });
     case 'scegli': return say('Questo link è personale: non condividerlo.', linkBtn('Scegli cosa vedere', `${app.base}/#film=${person.token}`));
     case 'calendario': return say('Questo link è personale: con il tuo rispondi alle serate e ne crei di nuove.', linkBtn('Apri il calendario', `${app.base}/#io=${person.token}`));
-    case 'entra': return say(md(await approveLogin(app, o.codice, person)));
+    case 'entra': {
+      const m = await readMerge(app, o.codice, person);
+      if (!m) return say(md(await approveLogin(app, o.codice, person)));
+      if (m.same) return say('Questi account sono già uniti.');
+      return say(md(mergeAsk(m, person)), { components: [{ type: 1, components: [{ type: 2, style: 3, label: 'Sì, sono miei: unisci', custom_id: `u:${m.code}` }] }] });
+    }
     case 'letterboxd': {
       const nick = cleanNick(o.nickname);
       return later(app, i, async () => ({ content: await linkNickname(app, person, nick, 'dc') , ...linkBtn('Scegli cosa vedere', `${app.base}/#film=${(await person4(app, i)).token}`) }));
@@ -268,6 +273,7 @@ async function component(app, i, person) {
     app.wait(refreshCards(app, v.party, 'dc'));
     return { type: 7, data: dcCard(app, v.party) };
   }
+  if (kind === 'u') return { type: 7, data: { content: md(await confirmMerge(app, a, person)), components: [] } };
   if (kind === 'k') return { type: 7, data: await rateDc(app, await rate(app, +a, person, +rest[0])) };
   if (kind === 'p') return { type: 7, data: await filmPage(app, Math.max(0, +a), rest.join(':')) };
   if (kind === 'w') {

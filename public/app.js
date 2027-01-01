@@ -63,14 +63,18 @@ const artOf = (p) => ({ poster: p.film?.poster || p.poster });
 const ANS = { yes: 'Mi interessa', maybe: 'Forse', no: 'No' };
 let sel = null; // serata in primo piano
 
-const bannerText = (t, link) => { $('banner').firstElementChild.textContent = t; $('banner').lastElementChild.hidden = !link; };
+const bannerText = (t, link) => { $('banner').firstElementChild.textContent = t; $('banner').querySelector('[data-link]').hidden = !link; $('bno').hidden = true; };
 
 // ---- Programma ----
 function draw() {
   if (!S) return;
   const b = $('banner');
-  b.hidden = !!S.me;
+  const other = S.me?.other, offer = other && !store.get('wp_unisci');
+  b.hidden = !!S.me && !offer;
+  b.querySelector('[data-link]').textContent = S.me ? 'Unisci gli account' : 'Collega questo dispositivo';
   if (!S.me) bannerText('Stai guardando come ospite. Collega questo dispositivo per rispondere, creare serate e ritrovare le tue scelte.', true);
+  else if (offer) { bannerText(`Usi anche ${other}? Unisci i due account: film, risposte, voti e proposte diventano gli stessi.`, true); $('bno').hidden = false; }
+  $('join').hidden = !other; $('join').textContent = `Unisci il tuo account ${other}`;
   $('who').hidden = !S.me; if (S.me) $('who').firstElementChild.textContent = `Collegato come ${S.me.name}${S.me.admin ? ', amministratore del sito' : ''}.`;
   $('new').hidden = !S.me;
   if (!all().some((p) => p.id === sel && !p.off)) sel = coming()[0]?.id ?? S.ideas[0]?.id ?? null;
@@ -453,10 +457,14 @@ let link = null, linkT, wishAfter = null;
 try { link = JSON.parse(store.get('wp_login')); } catch { /* nessuna richiesta in corso */ }
 const alive = () => link && link.expires * 1000 > Date.now() + 5000;
 async function openLink(film = null) {
+  const merge = !!S?.me, other = S?.me?.other; // già collegati: il codice serve a unire l'altro account
+  if (merge && !other) return toast('I tuoi account sono già uniti.');
   wishAfter = film; err($('dlink'));
+  $('dlinkt').textContent = merge ? `Unisci il tuo account ${other}` : 'Collega questo dispositivo';
+  $('dlinkw').textContent = merge ? `Sul sito sei ${S.me.name}. Conferma dal bot su ${other}: film, risposte, voti e proposte dei due account diventano gli stessi, e potrai modificare anche quello che hai scritto di là.` : 'Così ritrovi qui le tue scelte, le tue risposte e i tuoi voti, uguali su telefono e PC.';
   if (!$('dlink').open) $('dlink').showModal();
   try {
-    if (!alive()) { $('ltg').hidden = $('lcode').hidden = true; $('lwait').textContent = 'Preparo il codice…'; link = await api('login', {}); store.set('wp_login', JSON.stringify(link)); }
+    if (!alive() || !!link.merge !== merge) { $('ltg').hidden = $('lcode').hidden = true; $('lwait').textContent = 'Preparo il codice…'; link = await api('login', { merge }); store.set('wp_login', JSON.stringify(link)); }
     $('ltg').hidden = !link.telegram; if (link.telegram) $('ltg').href = link.telegram;
     $('lcode').hidden = false; $('lcode').firstElementChild.textContent = `${link.telegram ? 'Oppure scrivi' : 'Scrivi'} al bot${link.discord ? ' su Discord' : ''}:`; $('lcode').lastElementChild.textContent = '/entra ' + link.code;
     $('lwait').textContent = 'Aspetto la conferma. Poi torna qui: la pagina si aggiorna da sola.';
@@ -465,22 +473,24 @@ async function openLink(film = null) {
 }
 let checking = false;
 async function checkLink() {
-  if (document.hidden || checking || !link || S?.me) return;
+  if (document.hidden || checking || !link || !!link.merge !== !!S?.me) return;
   checking = true;
   try {
     const r = await api('login/check', { secret: link.secret });
     if (r.expired) { link = null; store.set('wp_login', ''); if ($('dlink').open) await openLink(wishAfter); }
     if (r.token) {
       token = r.token; store.set('wp_token', token); link = null; store.set('wp_login', ''); clearInterval(linkT);
-      const film = wishAfter; wishAfter = null; $('dlink').close();
+      const film = wishAfter, merged = !!S?.me; wishAfter = null; $('dlink').close();
       if (film) await api('wish', { film, on: true }).catch(() => {});
-      await start(); toast(`Dispositivo collegato: ciao ${S.me.name}!`);
+      await start(); toast(merged ? 'Account uniti: da ora sei la stessa persona su Discord e Telegram.' : `Dispositivo collegato: ciao ${S.me.name}!`);
     }
   } catch { /* si riprova al giro dopo */ } finally { checking = false; }
 }
 $('dlink').addEventListener('close', () => clearInterval(linkT));
 document.addEventListener('visibilitychange', () => { if (alive()) checkLink(); });
 for (const b of document.querySelectorAll('[data-link]')) b.onclick = () => openLink();
+$('join').onclick = () => openLink();
+$('bno').onclick = () => { store.set('wp_unisci', 'no'); draw(); };
 $('leave').onclick = () => { if (!confirm('Scollegare questo dispositivo? Le tue scelte e le tue risposte restano salvate.')) return; token = ''; store.set('wp_token', ''); start(); };
 
 // ---- Avvio ----
@@ -512,7 +522,7 @@ async function start() {
   const p = all().find((x) => x.id === id) || S.parties.find((x) => !x.off && x.ends > S.now);
   sel ??= p?.id ?? null; month ||= (p?.date || S.today).slice(0, 7);
   draw(); route(); drawTop();
-  if (!S.me && alive()) checkLink();
+  if (alive()) checkLink();
   // Dal bot: ?modifica=12 apre subito la finestra
   const edit = +new URLSearchParams(location.search).get('modifica'), q = edit && all().find((x) => x.id === edit);
   if (edit) history.replaceState(null, '', location.pathname + location.hash);

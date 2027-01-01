@@ -8,7 +8,7 @@ import { cancelText, createdText, linkNickname, pollText } from './discord.js';
 import { tg } from './net.js';
 import { openPoll, parseOptions, vote } from './polls.js';
 import { rankingText, rate, rateTg } from './archive.js';
-import { approveLogin } from './login.js';
+import { approveLogin, confirmMerge, mergeAsk, readMerge } from './login.js';
 import { importButtons, importFile, importHelp } from './import.js';
 
 export const TG_COMMANDS = [
@@ -117,6 +117,7 @@ function personalLink(app, person, priv, where) {
 async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
   switch (cmd) {
     case 'start':
+      if (/^entra\d{8}$/.test(arg)) return onCommand(app, { cmd: 'entra', arg: arg.slice(5), person, reply, priv, uid });
       if (/^entra\d{6}$/.test(arg)) return reply(`Vuoi collegare a te il dispositivo che mostra il codice <b>${arg.slice(5)}</b>?\n\nConferma solo se l'hai chiesto tu: da quel dispositivo si potrà rispondere e creare serate a tuo nome.`, [[btn('Sì, sono io', `e:${arg.slice(5)}:${uid}`)]]);
       if (arg === 'film') return onCommand(app, { cmd: 'scegli', arg: '', person, reply, priv, uid });
       if (arg === 'importa') return onCommand(app, { cmd: 'importa', arg: '', person, reply, priv, uid });
@@ -140,7 +141,12 @@ async function onCommand(app, { cmd, arg, person, reply, priv, uid }) {
     case 'scegli': return reply(priv ? 'Tocca le locandine di film, serie e anime che vuoi vedere. Il link è personale: non condividerlo.' : 'Ti apro la tua pagina in privato:', personalLink(app, person, priv, 'film'));
     case 'calendario': return reply(priv ? 'Dal tuo calendario rispondi alle serate e ne crei di nuove. Il link è personale: non condividerlo.' : `Il calendario del gruppo: ${app.base}`, personalLink(app, person, priv, 'io'));
     case 'importa': return priv ? reply(importHelp, importButtons) : reply('Si fa in privato, bastano un paio di minuti:', [[{ text: 'Importa la watchlist', url: `https://t.me/${app.cfg.tg_bot}?start=importa` }]]);
-    case 'entra': return reply(html(await approveLogin(app, arg, person)));
+    case 'entra': {
+      const m = await readMerge(app, arg, person);
+      if (!m) return reply(html(await approveLogin(app, arg, person)));
+      if (m.same) return reply('Questi account sono già uniti.');
+      return reply(html(mergeAsk(m, person)), [[btn('Sì, sono miei: unisci', `u:${m.code}:${uid}`)]]);
+    }
     case 'letterboxd': {
       const t = await linkNickname(app, person, cleanNick(arg), 'tg');
       const me = await app.one(`SELECT p.* FROM accounts a JOIN people p ON p.id=a.person_id WHERE a.platform='tg' AND a.pid=?`, String(uid));
@@ -250,6 +256,7 @@ async function onButton(app, cb) {
     }
     if (kind === 'p') { const v = await filmPage(app, Math.max(0, +a[0]), a.slice(1).join(':')); await toast(); return await show(v.text, v.kb); }
     if (kind === 'e') { own(a[1]); const t = await approveLogin(app, a[0], person); await toast(); return await show(html(t)); }
+    if (kind === 'u') { own(a[1]); const t = await confirmMerge(app, a[0], person); await toast(); return await show(html(t)); }
     if (kind === 'a') { own(a[1]); const r = await setWish(app, person, +a[0], true); await toast(); return await show(wishText(r)); }
     if (kind === 's') {
       own(a[3]); await toast();

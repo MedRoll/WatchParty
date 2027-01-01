@@ -25,6 +25,7 @@
 - Le reazioni Discord positive valgono "Mi interessa"; i pulsanti hanno la precedenza.
 - Dopo la serata: voto da 1 a 5, pagina Visti e classifica dell'anno.
 - Ogni dispositivo si collega da solo al sito con una conferma sul bot (codice di 6 cifre, 15 minuti); da ospiti si vedono anche i film popolari.
+- Chi usa Discord e Telegram unisce i due account dal sito: codice di 8 cifre, poi conferma con un pulsante del bot. Non si può annullare.
 - Gli orari sono sempre indicati come indicativi.
 - Non richiesti per ora: scelta della stanza, piattaforme di streaming, scelta casuale del film.
 - Nome mostrato ovunque: Arkanight WatchParty.

@@ -4,7 +4,7 @@ import { personByToken, logError } from './db.js';
 import { catalog, factLine, fillDetails, filmFacts, filmSheet, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish, wishers } from './films.js';
 import { openPoll, closePoll, vote } from './polls.js';
 import { archive, rate } from './archive.js';
-import { checkLogin, openLogin } from './login.js';
+import { checkLogin, missing, openLogin } from './login.js';
 import { editParty } from './edit.js';
 import { answer, between, cancelParty, createIdea, createParty, duration, ideas, isIdea, loadParty, moveParty, refreshCards, rhythm } from './parties.js';
 
@@ -24,7 +24,7 @@ export async function handleApi(app, req, url) {
     if (path === 'scheda') return json({ film: await sheet(app, me, +url.searchParams.get('id')) });
     if (path === 'films') return json(await films(app, me, url.searchParams));
     if (req.method !== 'POST') return json({ error: 'Pagina non trovata.' }, 404);
-    if (path === 'login') return json(await openLogin(app));
+    if (path === 'login') return json(await openLogin(app, body.merge ? need() : null));
     if (path === 'login/check') return json(await checkLogin(app, body.secret));
     if (path === 'wish') { const r = await setWish(app, need(), +body.film, !!body.on); return json({ film: filmOut({ ...r.film, names: r.names, n: r.n, mine: r.on, ready: 1 }, me) }); }
     if (path === 'rsvp') { const p = await answer(app, +body.party, need(), body.answer); app.wait(refreshCards(app, p)); return json(await state(app, me)); }
@@ -85,7 +85,7 @@ async function state(app, me) {
   };
   return {
     now: app.now, tz: app.tz, today: local(app.now, app.tz).date,
-    me: me && { name: me.name, admin: !!me.admin, letterboxd: me.lb, diaryError: me.lb_error },
+    me: me && { name: me.name, admin: !!me.admin, other: missing(app, me), letterboxd: me.lb, diaryError: me.lb_error },
     parties: list.filter((p) => p.status === 'on' || p.starts > app.now).map(view), ideas: props.map(view),
   };
 }

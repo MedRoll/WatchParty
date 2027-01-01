@@ -66,7 +66,7 @@ Se il gruppo Telegram è numeroso, rendi il bot amministratore: riconosce i memb
 
 Chi apre il sito senza link personale vede programma, film e classifica come ospite. Per usarlo a proprio nome tocca "Collega questo dispositivo" e conferma su Telegram, oppure scrive al bot `/entra` seguito dal codice. Si fa una volta per ogni browser: quello interno di Telegram e Chrome contano come due. I film scelti sono gli stessi su tutti i dispositivi collegati alla stessa persona.
 
-Discord e Telegram partono come due persone separate: per unirle scrivi `/letterboxd` con lo stesso nickname su entrambi.
+Discord e Telegram partono come due persone separate. Per unirle, dal sito tocca "Unisci il tuo account Discord" (o Telegram) e conferma dal bot. Film, risposte, voti e proposte diventano gli stessi; non si può tornare indietro. Si uniscono da soli anche scrivendo `/letterboxd` con lo stesso nickname su entrambi.
 
 ## Film, serie TV e anime
 
