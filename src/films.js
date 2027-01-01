@@ -234,13 +234,20 @@ export async function wishPeople(app, kind = '') {
     .map((r) => ({ id: r.id, n: r.n, name: twice.has(norm(r.name)) && { dc: 1, tg: 1 }[r.via] ? `${r.name} (${r.via === 'dc' ? 'Discord' : 'Telegram'})` : r.name }));
 }
 
-/** Catalogo condiviso: ogni film una volta, dal più richiesto. Con `who` solo i titoli di quelle persone (`all`: quelli che vogliono tutte). */
-export async function catalog(app, { q = '', page = 0, size = 10, person = 0, mine = false, kind = '', who = [], all = false } = {}) {
+/** Persone cercate per nome: basta l'inizio di una parola, da tre lettere in su. */
+export function findPeople(people, q) {
+  const k = norm(q);
+  return k.length < 3 ? [] : people.filter((p) => ` ${norm(p.name)}`.includes(` ${k}`));
+}
+
+/** Catalogo condiviso: ogni film una volta, dal più richiesto. Con `who` solo i titoli di quelle persone (`all`: quelli che vogliono tutte). `also`: persone trovate con la ricerca, i loro titoli si aggiungono dopo quelli che corrispondono. */
+export async function catalog(app, { q = '', page = 0, size = 10, person = 0, mine = false, kind = '', who = [], all = false, also = [] } = {}) {
   const like = `%${q.replace(/[%_\\]/g, '\\$&')}%`;
-  const rows = await app.all(`SELECT f.*, COUNT(*) n, MAX(w.person_id=?1) mine, SUM(w.person_id IN (SELECT value FROM json_each(?6))) k, COUNT(*) OVER() total
+  const hit = `(f.title LIKE ?2 ESCAPE '\\' OR f.original LIKE ?2 ESCAPE '\\' OR f.director LIKE ?2 ESCAPE '\\' OR f.actor1 LIKE ?2 ESCAPE '\\' OR f.actor2 LIKE ?2 ESCAPE '\\')`;
+  const rows = await app.all(`SELECT f.*, COUNT(*) n, MAX(COALESCE(${hit},0)) hit, MAX(w.person_id=?1) mine, SUM(w.person_id IN (SELECT value FROM json_each(?6))) k, COUNT(*) OVER() total
     FROM wishes w JOIN films f ON f.id=w.film_id
-    WHERE (f.title LIKE ?2 ESCAPE '\\' OR f.original LIKE ?2 ESCAPE '\\' OR f.director LIKE ?2 ESCAPE '\\' OR f.actor1 LIKE ?2 ESCAPE '\\' OR f.actor2 LIKE ?2 ESCAPE '\\') AND (?5='' OR f.kind=?5)
-    GROUP BY f.id HAVING k>=?7 ${mine ? 'AND mine=1' : ''} ORDER BY k DESC, n DESC, f.title LIMIT ?3 OFFSET ?4`, person, like, size, page * size, kind, JSON.stringify(who), all ? who.length : Math.min(1, who.length));
+    WHERE (${hit} OR f.id IN (SELECT film_id FROM wishes WHERE person_id IN (SELECT value FROM json_each(?8)))) AND (?5='' OR f.kind=?5)
+    GROUP BY f.id HAVING k>=?7 ${mine ? 'AND mine=1' : ''} ORDER BY k DESC, hit DESC, n DESC, f.title LIMIT ?3 OFFSET ?4`, person, like, size, page * size, kind, JSON.stringify(who), all ? who.length : Math.min(1, who.length), JSON.stringify(also));
   const names = await wishers(app, rows.map((f) => f.id));
   return { rows: rows.map((f) => ({ ...f, names: names.get(f.id) || [] })), total: rows[0]?.total || 0 };
 }

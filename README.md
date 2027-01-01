@@ -86,7 +86,7 @@ Allo stesso modo si può togliere la data a una serata già fissata: torna tra l
 
 ## La pagina di un titolo
 
-Nella sezione "Del gruppo" ci sono i tag delle persone, col numero di titoli di ognuna: toccane uno o più per vedere solo i loro. Con almeno due persone puoi chiedere solo i titoli che hanno in comune. La scelta resta salvata su quel dispositivo; gli ospiti non vedono i tag.
+Nella sezione "Del gruppo" ci sono i tag delle persone, col numero di titoli di ognuna: toccane uno o più per vedere solo i loro. In vista ci sono i tre con più titoli, gli altri con "Mostra tutti". Anche la ricerca riconosce le persone: scrivendo un nome escono tutti i titoli che le interessano, dopo quelli che hanno quella parola nel titolo, nel regista o negli attori. Con almeno due persone puoi chiedere solo i titoli che hanno in comune. La scelta resta salvata su quel dispositivo; gli ospiti non vedono i tag.
 
 Nel catalogo tocca una locandina: si apre la pagina con trama, cast, trailer, chi è interessato e le serate in programma. Dal programma ci si arriva con "Trama e dettagli". Se la trama in italiano manca, è in inglese.
 

@@ -840,3 +840,14 @@ test('nascondere una proposta vale solo per chi la nasconde', w2do('82000', asyn
   // unendo gli account la scelta resta
   await w2.api('hide', b, { party: id, on: true }); const l = await w2.api('login', tg, { merge: true }); await w2.dc(20, 3, { custom_id: 'u:' + l.code }); assert.equal(await hid(tg), true);
 }));
+
+test('la ricerca del catalogo riconosce anche le persone', w2do('82000', async (w2) => {
+  for (const u of [10, 20]) await w2.cmd(u, 'calendario'); const a = await w2.token('dc', 10), b = await w2.token('dc', 20);
+  await w2.db.prepare("UPDATE people SET name='Matriciano Rossi' WHERE token=?").bind(b).run();
+  await w2.api('wish', a, { film: 603, on: true }); await w2.api('wish', a, { film: 679, on: true }); for (const film of [348, -73223]) await w2.api('wish', b, { film, on: true });
+  const get = async (q, t = a, x = '') => { const r = await w2.api(`films?tab=gruppo&q=${encodeURIComponent(q)}${x}`, t); return [r.films.map((f) => f.id), r.found?.length]; };
+  let r = await get('matri'); assert.equal(r[0][0], 603, 'prima il titolo'); assert.deepEqual([...r[0]].sort(), [-73223, 348, 603].sort()); assert.equal(r[1], 1);
+  assert.deepEqual((await get('ROSSI'))[0].sort(), [-73223, 348].sort(), 'anche il cognome, maiuscole comprese');
+  assert.deepEqual(await get('rossi', a, '&tipo=anime'), [[-73223], 1]); assert.equal((await get('ma'))[1], 0, 'due lettere non bastano'); assert.deepEqual(await get('ciano'), [[], 0]);
+  assert.deepEqual(await get('rossi', ''), [[], 0], 'agli ospiti i nomi non si svelano');
+}));

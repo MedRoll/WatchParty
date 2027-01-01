@@ -1,7 +1,7 @@
 import { UserError, json, cut } from './util.js';
 import { TBD, addDays, local } from './time.js';
 import { personByToken, logError } from './db.js';
-import { catalog, factLine, fillDetails, filmFacts, filmSheet, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish, wishers, wishPeople } from './films.js';
+import { catalog, factLine, fillDetails, filmFacts, filmSheet, getFilm, importStep, isShow, popular, queueImport, searchAll, setWish, wishers, wishPeople, findPeople } from './films.js';
 import { openPoll, closePoll, vote } from './polls.js';
 import { archive, rate } from './archive.js';
 import { checkLogin, missing, openLogin } from './login.js';
@@ -112,8 +112,9 @@ async function films(app, me, sp) {
     // Filtrare per persona equivale a vedere i nomi: solo per chi ha collegato il dispositivo.
     const people = tab === 'gruppo' && me ? await wishPeople(app, kind) : [], want = new Set((sp.get('chi') || '').split(',').map(Number));
     const who = people.filter((p) => want.has(p.id)).map((p) => p.id); // chi non c'è più si ignora
-    const { rows, total } = await catalog(app, { q, page, size: 40, person: me?.id || 0, mine: tab === 'miei', kind, who, all: sp.get('tutti') === '1' });
-    return { films: rows.map((f) => filmOut(f, me)), people: people.map((p) => ({ ...p, me: p.id === me.id })), who, total, more: (page + 1) * 40 < total };
+    const also = findPeople(people, q).map((p) => p.id);
+    const { rows, total } = await catalog(app, { q, also, page, size: 40, person: me?.id || 0, mine: tab === 'miei', kind, who, all: sp.get('tutti') === '1' });
+    return { films: rows.map((f) => filmOut(f, me)), people: people.map((p) => ({ ...p, me: p.id === me.id })), who, found: also, total, more: (page + 1) * 40 < total };
   }
   const { list, more } = q ? { list: await searchAll(app, q, { kind }), more: false } : await popular(app, page + 1, kind);
   const js = JSON.stringify(list.map((f) => f.id));

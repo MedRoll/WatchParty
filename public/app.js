@@ -351,7 +351,7 @@ async function loadFilms(more) {
   const my = ++fseq, q = $('q').value.trim(); page = more ? page + 1 : 0;
   for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
   for (const b of document.querySelectorAll('[data-tipo]')) b.setAttribute('aria-pressed', String(b.dataset.tipo === tipo));
-  $('q').placeholder = tab === 'popolari' ? { '': 'Cerca film, serie e anime', film: 'Cerca tra tutti i film', serie: 'Cerca tra tutte le serie TV', anime: 'Cerca tra tutti gli anime' }[tipo] : 'Titolo, regista o attore';
+  $('q').placeholder = tab === 'popolari' ? { '': 'Cerca film, serie e anime', film: 'Cerca tra tutti i film', serie: 'Cerca tra tutte le serie TV', anime: 'Cerca tra tutti gli anime' }[tipo] : tab === 'gruppo' && S?.me ? 'Titolo, regista, attore o persona' : 'Titolo, regista o attore';
   $('imp').hidden = !S?.me || !['', 'film'].includes(tipo);
   drawPeople();
   if (tab === 'miei' && !S?.me) { $('shelf').replaceChildren(); $('more').hidden = true; $('fhint').replaceChildren('Qui trovi quello che hai già scelto, appena colleghi questo dispositivo. ', el('button', { class: 'link', onclick: () => openLink() }, 'Collega ora')); return; }
@@ -363,7 +363,7 @@ async function loadFilms(more) {
     const list = r.films.map(card);
     if (more) $('shelf').append(...list); else $('shelf').replaceChildren(...list);
     $('more').hidden = !r.more;
-    $('fhint').textContent = someone() ? whoHint(r.total, q) : r.films.length || more ? `Tocca una locandina per leggere la trama. Con "Voglio vederlo" aggiungi il titolo alla tua lista${S?.me ? ', e con un altro tocco lo togli' : ': la prima volta ti chiedo di collegare questo dispositivo'}.`
+    $('fhint').textContent = someone() ? whoHint(r.total, q) : r.total && r.found?.length ? foundHint(r.found) : r.films.length || more ? `Tocca una locandina per leggere la trama. Con "Voglio vederlo" aggiungi il titolo alla tua lista${S?.me ? ', e con un altro tocco lo togli' : ': la prima volta ti chiedo di collegare questo dispositivo'}.`
       : q ? (tab === 'popolari' ? 'Nessun risultato.' : 'Qui non c\'è. Prova a cercarlo in Popolari: la ricerca guarda dappertutto.')
         : tab === 'miei' ? `Non hai ancora scelto ${tipo === 'serie' ? 'nessuna serie TV' : 'nessun ' + WHAT[tipo]}. Apri Popolari e scegli cosa vuoi vedere.` : `Nel catalogo del gruppo non c'è ancora ${tipo === 'serie' ? 'nessuna serie TV' : 'nessun ' + WHAT[tipo]}. Apri Popolari e scegli.`;
   } catch (e) { if (my === fseq) $('fhint').textContent = e.message; }
@@ -375,16 +375,21 @@ function drawPeople() {
   const box = $('people'), held = box.contains(document.activeElement) && document.activeElement.dataset.k;
   box.hidden = tab !== 'gruppo' || !S?.me || people.length < 2;
   if (box.hidden) return;
-  // Si parte dai più attivi; chi è scelto resta sempre in vista.
-  const top = innerWidth <= 700 ? 6 : 12, few = people.length <= top + 2, shown = people.filter((p, i) => wide || few || i < top || chi.includes(p.id));
+  // In vista chi ha più titoli e chi è scelto; gli altri con "Mostra tutti".
+  const top = 3, few = people.length <= top + 1, shown = people.filter((p, i) => wide || few || i < top || chi.includes(p.id));
   box.replaceChildren(
     el('div', { class: 'tags', role: 'group', 'aria-label': 'Di chi' }, el('span', { class: 'of', 'aria-hidden': 'true' }, 'Di chi'),
       shown.map((p) => { const on = chi.includes(p.id); return el('button', { class: 'tag', 'data-k': 'p' + p.id, 'aria-pressed': String(on), 'aria-label': `${personName(p)}, ${num(p.n, 'titolo', 'titoli')}`, onclick: () => setWho(on ? chi.filter((x) => x !== p.id) : [...chi, p.id]) }, el('span', {}, personName(p)), el('small', {}, String(p.n))); }),
-      !few && el('button', { class: 'link', 'data-k': 'wide', 'aria-expanded': String(wide), onclick: () => { wide = !wide; drawPeople(); } }, wide ? 'Mostra meno persone' : `Altre ${people.length - shown.length}`)),
+      !few && el('button', { class: 'link', 'data-k': 'wide', 'aria-expanded': String(wide), onclick: () => { wide = !wide; drawPeople(); } }, wide ? 'Mostra meno' : `Mostra tutti (${people.length})`)),
     chi.length > 0 ? el('div', { class: 'both' },
       chi.length > 1 && el('label', { class: 'check' }, el('input', { type: 'checkbox', 'data-k': 'all', checked: tutti, onchange: (e) => setWho(chi, e.target.checked) }), 'Solo i titoli che hanno in comune'),
-      el('button', { class: 'link', 'data-k': 'none', onclick: () => setWho([]) }, 'Mostra tutti')) : '');
+      el('button', { class: 'link', 'data-k': 'none', onclick: () => setWho([]) }, 'Togli il filtro')) : '');
   if (held) box.querySelector(`[data-k="${held}"]`)?.focus({ preventScroll: true });
+}
+/** La ricerca ha riconosciuto delle persone: si dice di chi sono i titoli aggiunti. */
+function foundHint(ids) {
+  const l = people.filter((p) => ids.includes(p.id)).map((p) => (p.me ? 'te' : p.name)), few = l.slice(0, 3), rest = l.length - few.length;
+  return `Qui ci sono anche tutti i titoli che interessano a ${rest ? `${few.join(', ')} e ${rest === 1 ? 'un\'altra persona' : `altre ${rest} persone`}` : few.length > 1 ? `${few.slice(0, -1).join(', ')} e ${few.at(-1)}` : few[0]}.`;
 }
 function whoHint(n, q) {
   const l = people.filter((p) => chi.includes(p.id)).map((p) => (p.me ? 'te' : p.name)), names = l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l.at(-1)}` : l[0];
